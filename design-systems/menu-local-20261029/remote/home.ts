@@ -65,18 +65,19 @@ registerLoader('notifications', async () => {
     scoped('/api/notifications?limit=100'),
     '/api/v1/support/notifications',
     scoped('/api/v1/financial/comprovantes/eventos'),
+    scoped('/api/v1/birthdays/inbox'),
   ];
   const results = await Promise.allSettled(paths.map(path => request(path)));
   if (results.every(result => result.status === 'rejected')) throw new Error('Não foi possível consultar as notificações.');
   const rows: Notice[] = results.flatMap((result, index) => {
     if (result.status !== 'fulfilled' || !Array.isArray(result.value.data)) return [];
     return result.value.data.map((row: any) => ({
-      id: index === 0 ? 'aviso:' + row.id : row.id,
+      id: index === 3 ? 'birthday:' + row.id : index === 0 ? 'aviso:' + row.id : row.id,
       title: index === 0 ? notificationTitle(row) : row.title,
       description: index === 0 ? row.mensagem || row.descricao || '' : row.body,
       time: timestamp(row.created_at), createdAt: row.created_at,
-      tab: index === 0 ? notificationTab(row) : row.target || 'suporte',
-      ticketId: row.ticketId, read: row.lida === true,
+      tab: index === 3 ? 'dashboard' : index === 0 ? notificationTab(row) : row.target || 'suporte',
+      ticketId: row.ticketId, read: row.lida === true || row.read === true,
     }));
   });
   const current = previewSession();
@@ -84,4 +85,10 @@ registerLoader('notifications', async () => {
   const previous = results.some(result => result.status === 'rejected') ? readValue<Notice[]>('notifications') || [] : [];
   publishValue('notifications', [...new Map([...previous, ...rows].map(row => [row.id, row])).values()]
     .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)));
+});
+
+registerWriter('notifications',async(next:Notice[],before:Notice[])=>{
+ const scope=previewSession(),changed=next.filter(row=>row.id.startsWith('birthday:')&&row.read&&!before.find(old=>old.id===row.id)?.read);
+ for(const row of changed){const response=await request('/api/v1/birthdays/inbox/'+encodeURIComponent(row.id.slice(9))+'/read','PATCH',{tenantId:scope.tenantId});if(response.success!==true)throw Error('Não foi possível confirmar a leitura deste aviso.');}
+ publishValue('notifications',next);
 });

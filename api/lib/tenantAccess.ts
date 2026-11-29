@@ -336,6 +336,8 @@ export const ALLOWED_CHILD_UPDATE_FIELDS = new Set([
   "notas_sigilosas",
   "limite_lojinha",
   "bloquear_fiado_loja",
+  "display_birthday",
+  "receive_birthday_greetings",
 ]);
 
 const CHILD_DATE_FIELDS = new Set(["data_nascimento", "data_entrada", "data_feitura"]);
@@ -355,6 +357,10 @@ export function normalizeChildPayload(body: Record<string, unknown>): Record<str
   for (const [key, value] of Object.entries(raw)) {
     if (!ALLOWED_CHILD_UPDATE_FIELDS.has(key)) continue;
 
+    if (key === 'display_birthday' || key === 'receive_birthday_greetings') {
+      if(typeof value !== 'boolean')throw Object.assign(new Error('Preferência de aniversário inválida.'),{statusCode:400});
+      out[key]=value;continue;
+    }
     if (CHILD_DATE_FIELDS.has(key)) {
       out[key] = value === "" || value == null ? null : value;
       continue;

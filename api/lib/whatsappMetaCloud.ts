@@ -151,6 +151,8 @@ export function resolveMetaTemplateName(tipo: string): string {
     .toLowerCase()
     .replace(/[^a-z0-9_]/g, "_");
 
+  if(normalized==='aniversario')return String(process.env.WA_META_TEMPLATE_ANIVERSARIO||'axecloud_aniversario_membro_v1');
+  if(normalized==='aniversario_resumo')return String(process.env.WA_META_TEMPLATE_ANIVERSARIO_RESUMO||'axecloud_aniversarios_zelador_v1');
   if (normalized === "convite_evento") {
     return (
       String(process.env.WA_META_TEMPLATE_CONVITE_EVENTO || "").trim() || CONVITE_EVENTO_TEMPLATE
@@ -395,6 +397,7 @@ export function resolveTransmissaoFollowUpDelayMs(): number {
 }
 
 const META_UTILITY_TEMPLATE_TIPOS = new Set([
+  "aniversario", "aniversario_resumo",
   "cobranca_mensalidade",
   "cobranca_cantina",
   "cobranca_lojinha",
@@ -1372,6 +1375,10 @@ export function buildMetaTemplateComponentsForTipo(
   templateNameOverride?: string | null
 ): MetaTemplateComponent[] {
   const t = normalizeTipo(tipo);
+  if(t==='aniversario'||t==='aniversario_resumo'){
+    const texts=t==='aniversario'?[nomeMembro,nomeTerreiro]:[nomeTerreiro,String(variables?.aniversariantes||'Consulte o painel da casa')];
+    return [{type:'body',parameters:texts.map(text=>({type:'text' as const,text:String(text).replace(/\s+/g,' ').trim()}))}];
+  }
 
   if (isConviteEventoTemplate(tipo)) {
     return buildConviteEventoComponents(variables);

@@ -30,7 +30,7 @@ function stripCrossoriginFromBuiltHtml(): Plugin {
 export default defineConfig(() => {
   return {
     plugins: [
-      pdfAssetsPlugin(),
+      pdfAssetsPlugin() as import('vite').Plugin,
       react(),
       tailwindcss(),
       stripCrossoriginFromBuiltHtml(),

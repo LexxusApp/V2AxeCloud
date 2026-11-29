@@ -18,6 +18,7 @@ type Seed = { name: string; role: string; initials: string; color: string; paid:
 type Note = { id: string; text: string; date: string };
 export type DemoMember = Seed & {
   id: string; registration: string; joined: string; birthday: string; email: string;
+  display_birthday?: boolean; receive_birthday_greetings?: boolean; photoUrl?:string;
   phone: string; city: string; orixa: string; adjunto: string; feitura: string;
   cpf?: string; status?: 'Ativo' | 'Pendente' | 'Inativo'; restrictions: string; hasApp: boolean; hasInvoice: boolean; notes: Note[];
 };
@@ -45,7 +46,8 @@ type Mode = 'ready' | 'empty' | 'loading' | 'error';
 type ProfileTab = 'info' | 'history' | 'finance' | 'notes';
 
 function Portrait({ member, large = false }: { member: DemoMember; large?: boolean }) {
-  return <span className={`avatar ${member.color} ${large ? 'm-portrait-large' : ''}`} aria-hidden="true">{member.initials}</span>;
+  const [failed,setFailed]=useState(false);useEffect(()=>setFailed(false),[member.photoUrl]);
+  return <span className={`avatar ${member.color} ${large ? 'm-portrait-large' : ''}`} aria-hidden="true">{member.photoUrl&&!failed?<img src={member.photoUrl} alt="" style={{width:"100%",height:"100%",objectFit:"cover",borderRadius:"inherit"}} onError={()=>setFailed(true)}/>:member.initials}</span>;
 }
 function State({ title, text, action, onAction }: { title: string; text: string; action?: string; onAction?: () => void }) {
   return <div className="m-empty"><Users size={27} aria-hidden="true" /><h3>{title}</h3><p>{text}</p>{action && <button className="m-button secondary" onClick={onAction}>{action}<ArrowRight size={16} /></button>}</div>;
@@ -146,7 +148,7 @@ export default function MembersPage({ obligations, members, nextMeeting, paid, c
   const missing = (m: DemoMember) => !m.phone || !m.birthday;
   const withoutApp = records.filter(m => !m.hasApp);
   const debtors = records.filter(hasDebt);
-  const birthdays = records.filter(m => m.birthday.slice(5, 7) === financialToday().slice(5,7));
+  const birthdays = records.filter(m => m.status==='Ativo'&&m.display_birthday!==false&&m.birthday.slice(5,7)===financialToday().slice(5,7)).sort((a,b)=>a.birthday.slice(8,10).localeCompare(b.birthday.slice(8,10)));
   const shown = records.filter(m => normalize(`${m.name} ${m.registration} ${m.role}`).includes(normalize(query)) && (filter === 'all' || filter === 'active' && (!m.status || m.status === 'Ativo') || filter === 'inactive' && m.status === 'Inativo' || filter === 'status-pending' && m.status === 'Pendente' || filter === 'debt' && hasDebt(m) || filter === 'app' && !m.hasApp || filter === 'data' && missing(m) || filter === 'birthday' && m.birthday.slice(5, 7) === financialToday().slice(5,7)))
     .sort((a, b) => sort === 'recent' ? b.joined.localeCompare(a.joined) || a.name.localeCompare(b.name, 'pt-BR') : sort === 'attention' ? Number(!b.hasApp) + Number(hasDebt(b)) - Number(!a.hasApp) - Number(hasDebt(a)) || a.name.localeCompare(b.name, 'pt-BR') : a.name.localeCompare(b.name, 'pt-BR'));
 
@@ -388,6 +390,7 @@ export default function MembersPage({ obligations, members, nextMeeting, paid, c
     <Dialog.Root open={editor !== null} onOpenChange={open => { if (!open) setEditor(null); }}><Dialog.Portal><Dialog.Overlay className="dialog-overlay" /><Dialog.Content {...dialogFocus} className="dialog m-editor"><div className="dialog-heading"><Dialog.Title>{members.some(m => m.id === editor?.id) ? 'Editar perfil' : 'Novo membro'}</Dialog.Title><Dialog.Close asChild><button className="icon-button" aria-label="Fechar cadastro"><X size={21} /></button></Dialog.Close></div><Dialog.Description>Os dados serão salvos no cadastro da casa e usados para gerar as credenciais de acesso do membro.</Dialog.Description>{editor && <form onSubmit={save} className="m-editor-form">
       <label className="m-form-wide">Nome completo *<input required minLength={3} maxLength={80} aria-invalid={!!editorError} aria-describedby={editorError ? 'm-name-error' : undefined} value={editor.name} onChange={e => setEditor({ ...editor, name: e.target.value })} autoComplete="off" /></label>
       <label>CPF *<input required inputMode="numeric" maxLength={14} value={editor.cpf || ''} onChange={e => setEditor({ ...editor, cpf: formatCpf(e.target.value) })} placeholder="000.000.000-00" /></label><label>Situação do membro<select value={editor.status || 'Ativo'} onChange={e => setEditor({ ...editor, status: e.target.value as DemoMember['status'] })}><option>Ativo</option><option>Pendente</option><option>Inativo</option></select></label><label>Cargo / função<input maxLength={60} value={editor.role} onChange={e => setEditor({ ...editor, role: e.target.value })} /></label><label>Data de entrada<input type="date" required value={editor.joined} onInput={e => setEditor({ ...editor, joined: e.currentTarget.value })} onChange={e => setEditor({ ...editor, joined: e.target.value })} /></label>
+      <div className="bc-settings"><label><input type="checkbox" checked={editor.display_birthday!==false} onChange={e=>setEditor({...editor,display_birthday:e.target.checked})}/>Mostrar aniversário para a casa</label><label><input type="checkbox" checked={editor.receive_birthday_greetings!==false} onChange={e=>setEditor({...editor,receive_birthday_greetings:e.target.checked})}/>Receber parabéns automáticos</label></div>
       <label>Nascimento<input type="date" max={financialToday()} value={editor.birthday} onInput={e => setEditor({ ...editor, birthday: e.currentTarget.value })} onChange={e => setEditor({ ...editor, birthday: e.target.value })} /></label><label>E-mail (para login) *<input type="email" required value={editor.email} onChange={e => setEditor({ ...editor, email: e.target.value.trim().toLowerCase() })} autoComplete="off" placeholder="membro@exemplo.com" /></label>
       <label>Telefone / WhatsApp<input type="tel" maxLength={25} value={editor.phone} onChange={e => setEditor({ ...editor, phone: e.target.value })} autoComplete="off" /></label><label>Endereço<input maxLength={80} value={editor.city} onChange={e => setEditor({ ...editor, city: e.target.value })} /></label>
       <label>Orixá de frente<input maxLength={60} value={editor.orixa} onChange={e => setEditor({ ...editor, orixa: e.target.value })} /></label><label>Orixá adjuntó<input maxLength={60} value={editor.adjunto} onChange={e => setEditor({ ...editor, adjunto: e.target.value })} /></label>

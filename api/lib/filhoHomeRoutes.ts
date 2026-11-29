@@ -196,6 +196,13 @@ export function registerFilhoHomeRoutes(app: Express, deps: Deps) {
         if (body[key] !== undefined) update[key] = String(body[key] || "").trim().slice(0, key === "endereco" ? 500 : 30) || null;
       }
 
+      for (const key of ['display_birthday','receive_birthday_greetings'] as const) {
+        if(body[key]!==undefined){
+          if(typeof body[key]!=='boolean')return res.status(400).json({error:'Preferência de aniversário inválida.'});
+          update[key]=body[key];
+        }
+      }
+
       if (body.cpf !== undefined) {
         const next = digitsOnlyCpf(String(body.cpf || ""));
         if (!isValidCpf(next)) {

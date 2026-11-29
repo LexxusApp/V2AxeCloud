@@ -17,7 +17,7 @@ type Mode = 'ready' | 'empty' | 'loading' | 'error';
 type Detail = 'whatsapp' | 'radar' | 'attendance' | null;
 export type Movement = { id: string; date: string; title: string; text: string; tab: string; icon: LucideIcon; kind?: 'pending' | 'future' };
 export type LiveDashboard = { views7:number; whatsappClicks30:number; directoryClicks30:number; googleViews30:number; sent7:number; failed:number; setup:string[]; movements:Movement[] };
-type Props = { resources?:Record<string,DashboardResourceState>; onReload?:(keys:string[])=>void; live?: LiveDashboard;
+type Props = { birthdayCard?:ReactNode; resources?:Record<string,DashboardResourceState>; onReload?:(keys:string[])=>void; live?: LiveDashboard;
   houseName?: string; whatsappConnected?: boolean; radarPublished?: boolean;
   members: Member[];
   paid: string[]; pendingCount?: number; pendingCents?: number;
@@ -57,7 +57,7 @@ function Head({ id, title, description, action }: { id?: string; title: string; 
 }
 function WhatsAppIcon() { return <img src="/whatsapp.svg" alt="" className="d-whatsapp-icon" />; }
 
-export default function DashboardPage({ pendingCount, pendingCents, houseName = 'Minha casa', whatsappConnected = false, radarPublished = false, members, paid, preceito, giras, onNavigate, onPreceito, onNewMovement, live,resources,onReload }: Props) {
+export default function DashboardPage({ pendingCount, pendingCents, houseName = 'Minha casa', whatsappConnected = false, radarPublished = false, members, paid, preceito, giras, onNavigate, onPreceito, onNewMovement, live,resources,onReload,birthdayCard }: Props) {
   const [mode, setMode] = useState<Mode>('ready');
   const part=(label:string,keys:string[],children:ReactNode,className='')=><DashboardResource label={label} resources={keys} states={resources} onRetry={onReload} className={className}>{children}</DashboardResource>;
   const welcomeReady=!resources||(resources.members?.ready&&resources.preceito?.ready);
@@ -99,7 +99,7 @@ export default function DashboardPage({ pendingCount, pendingCents, houseName = 
       <section className="d-kpis" aria-label="Indicadores principais da casa">
         {part('Corrente da casa',['members'], <button className="d-kpi d-kpi-people" onClick={() => onNavigate('children')}><span className="d-kpi-top"><span className="d-kpi-icon blue"><Users size={21} /></span><Status>{isEmpty ? 'Primeiros passos' : 'Corrente ativa'}</Status></span><span className="d-kpi-label">Corrente da casa</span><strong>{memberCount}</strong><span className="d-kpi-description">{memberCount === 1 ? 'pessoa ativa na corrente' : 'pessoas ativas na corrente'}</span><span className="d-kpi-bottom"><span>{isEmpty ? 'Cadastre a primeira pessoa' : `${memberCount - withoutApp} com acesso · ${withoutApp} sem app`}</span><ArrowUpRight size={16} /></span></button>,'d-kpi')}
         {part('Mensalidades',['finance'], <button className="d-kpi d-kpi-finance" onClick={() => onNavigate('financial-mensalidades')}><span className="d-kpi-top"><span className="d-kpi-icon gold"><Wallet size={21} /></span><Status tone={pending ? 'gold' : 'green'}>{pending ? 'Acompanhar' : 'Em dia'}</Status></span><span className="d-kpi-label">Mensalidades</span><strong>{pending}</strong><span className="d-kpi-description">{pending ? 'aguardando pagamento' : 'nenhuma cobrança pendente'}</span><span className="d-kpi-bottom"><span>{money(isEmpty ? 0 : (pendingCents ?? 0) / 100)} em aberto</span><ArrowUpRight size={16} /></span></button>,'d-kpi')}
-        {part('Próxima gira',['giras'], <button className="d-kpi d-kpi-agenda" onClick={() => onNavigate('calendar')}><span className="d-kpi-top"><span className="d-kpi-icon sage"><CalendarDays size={21} /></span><Status tone={!hasGira ? 'neutral' : 'green'}>{!hasGira ? 'Agendar' : 'Agendada'}</Status></span><span className="d-kpi-label">Próxima gira</span><strong>{!hasGira ? 'Sem data' : formatGiraDate(next!, { day: '2-digit', month: '2-digit' })}</strong><span className="d-kpi-description">{!hasGira ? 'Nenhum encontro agendado' : next!.title}</span><span className="d-kpi-bottom"><span>{!hasGira ? 'Organize o primeiro encontro' : `${formatGiraDate(next!, { weekday: 'long' })}, às ${next!.time}`}</span><ArrowUpRight size={16} /></span></button>,'d-kpi')}
+        {birthdayCard}
         {part('WhatsApp da casa',['account','dashboardWhatsApp'], <button className="d-kpi d-kpi-whatsapp" onClick={() => openDetail('whatsapp')}><span className="d-kpi-top"><span className="d-kpi-icon sage"><WhatsAppIcon /></span><Status tone={isEmpty || !whatsappConnected ? 'neutral' : 'green'}>{isEmpty || !whatsappConnected ? 'Configurar' : <><span className="d-online-dot" />Conectado</>}</Status></span><span className="d-kpi-label">WhatsApp da casa</span><strong className="d-kpi-word">{isEmpty ? 'Não configurado' : whatsappConnected ? 'Conectado' : 'Desconectado'}</strong><span className="d-kpi-description">{isEmpty ? 'Prepare os avisos da corrente' : 'Avisos e lembretes da corrente'}</span><span className="d-kpi-bottom"><span>{isEmpty ? 'Conexão não consultada' : `${live?.sent7 ?? 0} confirmados nos envios recentes`}</span><ArrowUpRight size={16} /></span></button>,'d-kpi')}
       </section>
 

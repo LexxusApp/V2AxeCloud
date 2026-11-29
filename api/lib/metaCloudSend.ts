@@ -52,8 +52,9 @@ export async function sendMetaCloudTemplate(
     templateLanguage: language,
     requestPayload: { templateName, language, components },
   });
-  if (tracked?.duplicate && tracked.externalId) {
-    return { messageId: tracked.externalId, deliveryId: tracked.id };
+  if(tracked?.duplicate){
+    if(tracked.externalId)return {messageId:tracked.externalId,deliveryId:tracked.id};
+    throw Object.assign(Error('Este envio já foi solicitado. Confira o histórico antes de repetir.'),{code:'WA_SEND_IN_PROGRESS',statusCode:409});
   }
 
   const token = metaToken();
@@ -117,8 +118,9 @@ export async function sendMetaCloudText(
     messageKind: "text",
     requestPayload: { text: bodyText.slice(0, 4096) },
   });
-  if (tracked?.duplicate && tracked.externalId) {
-    return { messageId: tracked.externalId, deliveryId: tracked.id };
+  if(tracked?.duplicate){
+    if(tracked.externalId)return {messageId:tracked.externalId,deliveryId:tracked.id};
+    throw Object.assign(Error('Este envio já foi solicitado. Confira o histórico antes de repetir.'),{code:'WA_SEND_IN_PROGRESS',statusCode:409});
   }
 
   const token = metaToken();
@@ -148,7 +150,8 @@ export async function sendMetaCloudText(
         ? (data as { error?: { message?: string; code?: number } }).error
         : undefined;
     const message = String(errObj?.message || JSON.stringify(data) || `Falha Meta Cloud (${res.status})`);
-    const error = new Error(message) as Error & { metaCode?: number };
+    const error = new Error(message) as Error & { metaCode?: number; httpStatus?: number };
+    error.httpStatus=res.status;
     if (typeof errObj?.code === "number") error.metaCode = errObj.code;
     await failWhatsAppDelivery(tracked?.id, error, {
       httpStatus: res.status,

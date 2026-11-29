@@ -75,6 +75,8 @@ export default function WhatsAppConfig({ embedded = false }: WhatsAppConfigProps
   const pairingRef = useRef<string | null>(pairingCode);
   const qrRef = useRef<string | null>(qrCode);
   const templateMeta: Record<WhatsAppTemplateType, { title: string; hint: string }> = {
+    aniversario:{title:'Parabéns de aniversário',hint:'Felicitação privada da casa ao aniversariante, às 9h de Brasília.'},
+    aniversario_resumo:{title:'Resumo de aniversariantes',hint:'Um resumo diário para a zeladoria, respeitando a visibilidade dos membros.'},
     dados_acesso: {
       title: 'Dados de acesso',
       hint: 'Ao cadastrar ou reenviar acesso: registro + guia + resumo das funções (giras, mensalidade, obrigações, recados e chat). Template Meta acesso_membro_guia_axecloud.',

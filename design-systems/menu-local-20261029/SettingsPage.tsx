@@ -1,3 +1,4 @@
+import BirthdayDeliveryHistory from './BirthdayDeliveryHistory';
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { supabase } from "../../src/lib/supabase";
 import { previewSession } from "./remote/session";
@@ -547,7 +548,7 @@ export default function SettingsPage({
                 </button>
               </nav>
               {whatsView === "history" ? (
-                <WhatsAppHistory records={dispatches} />
+                <><WhatsAppHistory records={dispatches}/><BirthdayDeliveryHistory/></>
               ) : (
                 <form
                   onSubmit={async (e) => {

@@ -1,3 +1,4 @@
+import {registerBirthdayRoutes} from './lib/birthdayRoutes.js';
 import express from "express";
 import helmet from "helmet";
 import { createClient } from "@supabase/supabase-js";
@@ -3819,6 +3820,7 @@ async function startServer() {
   registerStoreCheckoutRoutes(app, { supabaseAdmin, resolveLeaderId });
   registerCantinaRoutes(app, { supabaseAdmin, resolveLeaderId });
   registerFilhoHomeRoutes(app, { supabaseAdmin });
+  registerBirthdayRoutes(app, supabaseAdmin);
   registerFundamentosRoutes(app, { supabaseAdmin });
   registerPreceitoRoutes(app, { supabaseAdmin });
   registerAdvancedManagementRoutes(app, { supabaseAdmin });

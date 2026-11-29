@@ -1,3 +1,4 @@
+import BirthdayManagerCard from './BirthdayManagerCard';
 import { authFetch } from '../../src/lib/authenticatedFetch';
 import { isRemoteMutation } from "./operations";
 declare const __PILOT_BUILD_ID__: string;
@@ -1321,6 +1322,7 @@ function Prototype() {
                 {tab === 'dashboard' && isUserCoAdmin && <DelegatedDashboard permissions={delegatedPermissions} house={sessionProfile.nome_terreiro||'Minha casa'} onNavigate={navigate}/>}
                 {tab === "dashboard" && !isUserCoAdmin && (
                   <DashboardPage
+                    birthdayCard={<BirthdayManagerCard navigate={navigate}/>}
                     resources={dashboardStatus}
                     onReload={(keys) =>
                       void Promise.all(

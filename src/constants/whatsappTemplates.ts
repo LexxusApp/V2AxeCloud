@@ -7,6 +7,8 @@ function withAutoFooter(body: string): string {
 }
 
 export type WhatsAppTemplateType =
+  | 'aniversario'
+  | 'aniversario_resumo'
   | 'dados_acesso'
   | 'cobranca_mensalidade'
   | 'mensalidade_vencida'
@@ -24,6 +26,8 @@ export type WhatsAppTemplateType =
   | 'pedido_reza_aceito_fiel';
 
 export const WHATSAPP_TEMPLATE_DEFAULTS: Record<WhatsAppTemplateType, string> = {
+  aniversario:withAutoFooter('Feliz aniversário, {{nome_filho}}! {{nome_terreiro}} deseja a você um novo ciclo de alegria, saúde e muito axé!'),
+  aniversario_resumo:withAutoFooter('Aniversariantes de hoje no {{nome_terreiro}}: {{aniversariantes}}. Celebre com a corrente!'),
   dados_acesso: withAutoFooter(
     'Olá, {{nome_filho}}! Sua conta no AxéCloud de {{nome_terreiro}} está ativa.\n\n' +
       '🔐 *Seus Dados de Acesso:*\n• Login: Seu E-mail cadastrado, WhatsApp ou Registro ({{filho_login_id}})\n• Senha: {{senha_acesso}} (6 primeiros dígitos do seu CPF)\n• Entrar: {{login_url}}\n\n' +
@@ -80,6 +84,8 @@ export const WHATSAPP_TEMPLATE_DEFAULTS: Record<WhatsAppTemplateType, string> = 
 };
 
 export const WHATSAPP_TEMPLATE_ORDER: WhatsAppTemplateType[] = [
+  'aniversario',
+  'aniversario_resumo',
   'dados_acesso',
   'cobranca_mensalidade',
   'mensalidade_disponivel',

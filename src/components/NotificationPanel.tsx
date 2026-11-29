@@ -42,7 +42,7 @@ export const COMPLETE_WHATSAPP_NOTIF_ID = 'account_complete_whatsapp_v1';
 
 export interface AppNotification {
   id: string;
-  type: 'payment' | 'reza' | 'event' | 'obligation' | 'store' | 'wafail' | 'library' | 'system' | 'trial' | 'info' | 'support';
+  type: 'birthday' | 'payment' | 'reza' | 'event' | 'obligation' | 'store' | 'wafail' | 'library' | 'system' | 'trial' | 'info' | 'support';
   title: string;
   body: string;
   read: boolean;
@@ -75,6 +75,7 @@ const TYPE_META: Record<
   AppNotification['type'],
   { icon: ReactNode; label: string; iconClass: string; surfaceClass: string }
 > = {
+  birthday:{icon:<Sparkles className="h-4 w-4"/>,label:'Aniversário',iconClass:'text-violet-300',surfaceClass:'border-violet-400/20 bg-violet-400/10'},
   support: {
     icon: <LifeBuoy className="h-4 w-4" />, label: 'Suporte',
     iconClass: 'text-emerald-300', surfaceClass: 'border-emerald-400/20 bg-emerald-400/10',
@@ -167,6 +168,7 @@ function eventTimestamp(event: { created_at?: unknown }): string {
 
 function notificationTarget(type: AppNotification['type'], isFilho: boolean): string {
   switch (type) {
+    case 'birthday':return isFilho?'home':'dashboard';
     case 'payment':
       return 'financial';
     case 'reza':
@@ -618,18 +620,20 @@ export default function NotificationPanel({
       inFlight = true;
       setLoading(true);
       try {
-        const [base, receipts, house, support] = await Promise.allSettled([
+        const [base, receipts, house, support, birthdays] = await Promise.allSettled([
           isFilho ? loadFilhoNotifications(tenantId) : loadZeladorNotifications(tenantId, userId ?? null),
           receiptRequest(`/api/v1/financial/comprovantes/eventos?tenantId=${encodeURIComponent(tenantId)}`),
           isFilho ? Promise.resolve([]) : loadHouseNotifications(tenantId),
           isFilho ? Promise.resolve([]) : loadSupportNotifications(),
+          authFetch(`/api/v1/birthdays/inbox?tenantId=${encodeURIComponent(tenantId)}`).then(async response=>{const data=await response.json();if(!response.ok)throw Error(data.error||'Avisos indisponíveis');return data;}),
         ]);
         const result=base.status==='fulfilled'?base.value:{items:[],partial:true};
         const items = [...result.items];
         if (receipts.status === 'fulfilled') items.push(...(receipts.value.data || []));
         if (house.status === 'fulfilled') items.push(...house.value);
         if (support.status === 'fulfilled') items.push(...support.value);
-        result.partial ||= [receipts, house, support].some(source => source.status === 'rejected');
+        if(birthdays.status==='fulfilled')items.push(...(birthdays.value.data||[]).map((row:any)=>({id:'birthday:'+row.id,type:'birthday' as const,title:row.title,body:row.body,created_at:row.created_at})));
+        result.partial ||= [birthdays, receipts, house, support].some(source => source.status === 'rejected');
         if (!isFilho) {
           const trialFollowup = buildTrialFollowup(tenantData);
           if (trialFollowup) items.unshift(trialFollowup);

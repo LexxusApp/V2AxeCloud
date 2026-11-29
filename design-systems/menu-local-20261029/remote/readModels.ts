@@ -7,7 +7,7 @@ const cents = (value: unknown) => Math.round(Number(value || 0) * 100);
 export function cleanManualDescription(value:unknown){return String(value||'').replace(/\s*\(ID:[0-9a-f-]{36}\)\s*$/i,'').replace(/\s*\((?:vencimento|compet[êe]ncia) \d{4}-\d{2}-\d{2}\)\s*$/i,'').replace(/\s*\(\+\s*(?:\d+(?:\.\d+)?%:\s*)?R\$\s*[\d.]+\s+juros\/multa\)\s*$/i,'').trim();}
 export function memberFromServer(row: Record<string, any>): DemoMember {
   const name = String(row.nome || '');
-  return { id: String(row.id), name, role: row.cargo || 'Filho de Santo', initials: name.split(/\s+/).filter(Boolean).slice(0,2).map(word=>word[0]).join('').toUpperCase(), color: 'sage', paid: false,
+  return { id: String(row.id), name, display_birthday:row.display_birthday!==false,receive_birthday_greetings:row.receive_birthday_greetings!==false,photoUrl:row.foto_url||'', role: row.cargo || 'Filho de Santo', initials: name.split(/\s+/).filter(Boolean).slice(0,2).map(word=>word[0]).join('').toUpperCase(), color: 'sage', paid: false,
     registration: row.registro || row.matricula || '', joined: String(row.data_entrada || row.created_at || '').slice(0,10), birthday: String(row.data_nascimento || '').slice(0,10), email: row.email || '', phone: row.whatsapp_phone || '', city: row.endereco || '',
     orixa: row.orixa_frente || '', adjunto: row.adjunto || '', feitura: row.data_feitura || '', cpf: row.cpf || '', status: /inativ/i.test(row.status || '') ? 'Inativo' : /pendent/i.test(row.status || '') ? 'Pendente' : 'Ativo', restrictions: Array.isArray(row.quizilas)?row.quizilas.join(', '):row.quizilas||'', hasApp: Boolean(row.user_id), hasInvoice: false, notes: row.notas_sigilosas?[{id:`notes-${row.id}`,text:String(row.notas_sigilosas),date:row.updated_at||row.created_at}]:[],
   };

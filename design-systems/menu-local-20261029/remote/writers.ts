@@ -82,9 +82,10 @@ registerWriter('members',async(next:any[],before:any[])=>{
   if(edits.length!==1)throw new Error('Salve um cadastro por vez.');
   const member=edits[0],old=before.find(row=>row.id===member.id);
   if(old&&(member.hasApp!==old.hasApp))throw new Error('Acesso e anotações usam serviços próprios, que ainda estão sendo conectados. Nenhum cadastro foi alterado.');
-  const body={nome:member.name,email:member.email,whatsapp_phone:member.phone,data_nascimento:member.birthday||null,cpf:member.cpf||null,cargo:member.role,status:member.status,orixa_frente:member.orixa,adjunto:member.adjunto,endereco:member.city,data_feitura:member.feitura||null,quizilas:member.restrictions.split(',').map((s:string)=>s.trim()).filter(Boolean),data_entrada:member.joined||null,...(old&&changed(member.notes,old.notes)?{notas_sigilosas:member.notes.map((note:any)=>note.text).join('\n\n')}:{})};
+  const body={display_birthday:member.display_birthday!==false,receive_birthday_greetings:member.receive_birthday_greetings!==false,nome:member.name,email:member.email,whatsapp_phone:member.phone,data_nascimento:member.birthday||null,cpf:member.cpf||null,cargo:member.role,status:member.status,orixa_frente:member.orixa,adjunto:member.adjunto,endereco:member.city,data_feitura:member.feitura||null,quizilas:member.restrictions.split(',').map((s:string)=>s.trim()).filter(Boolean),data_entrada:member.joined||null,...(old&&changed(member.notes,old.notes)?{notas_sigilosas:member.notes.map((note:any)=>note.text).join('\n\n')}:{})};
   if(old)await request(scoped(`/api/children/${encodeURIComponent(old.id)}`),'PUT',body);
   else {const result=await request('/api/children','POST',{userId:previewSession().userId,tenantId:previewSession().tenantId,childData:body});if(result.data?.id)member.id=result.data.id;}
   await refreshResource('members');
+  window.dispatchEvent(new Event('axecloud:birthdays-updated'));
   await refreshResource('finance');
 });

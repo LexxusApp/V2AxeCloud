@@ -1,3 +1,4 @@
+import {birthdayChatIntent} from '../lib/birthdayChatIntent';
 import { AppPageShell } from '../components/app/AppTopNav';
 import { AxePageHeader, AxeButton, AxeBadge, AxeEmptyState } from '../components/shared/AxePageScaffold';
 import { Loader2, MessageCircle, Plus, Search, Users } from 'lucide-react';
@@ -40,12 +41,13 @@ export default function ChatInbox({ tenantData, userId, userRole }: ChatInboxPro
       if (!res.ok) throw new Error('Falha ao carregar conversas');
       const data = await res.json();
       setConversations(data.conversations || []);
+      const intent=birthdayChatIntent(tenantId,userId);if(intent&&(data.conversations||[]).some((row:ChatConversationSummary)=>row.id===intent.conversationId))setSelectedId(intent.conversationId);
     } catch (e) {
       console.error('[ChatInbox] load:', e);
     } finally {
       setLoading(false);
     }
-  }, [tenantId]);
+  }, [tenantId,userId]);
 
   const loadContacts = useCallback(async () => {
     if (!tenantId) return;

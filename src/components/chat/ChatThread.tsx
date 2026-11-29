@@ -1,3 +1,4 @@
+import {takeBirthdayDraft} from '../../lib/birthdayChatIntent';
 import { ArrowLeft, Loader2, Send } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ChatAttachMenu } from './ChatAttachMenu';
@@ -129,6 +130,7 @@ export function ChatThread({
   const cachedMessages = readStaleCache<ChatMessage[]>(messagesCacheKey);
   const [messages, setMessages] = useState<ChatMessage[]>(cachedMessages || []);
   const [input, setInput] = useState('');
+  useEffect(()=>{const draft=takeBirthdayDraft(tenantId,userId,conversation.id);if(draft)setInput(previous=>previous||draft);},[tenantId,userId,conversation.id]);
   const [loading, setLoading] = useState(!cachedMessages);
   const [uploading, setUploading] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);

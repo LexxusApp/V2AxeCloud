@@ -1,3 +1,5 @@
+import {birthdayChatIntent,takeBirthdayDraft} from '../../src/lib/birthdayChatIntent';
+import {previewSession} from './remote/session';
 import { loadEarlierMessages } from "./remote/chatHistory";
 import ChatAttachment from "./ChatAttachment";
 import PageLoading from "../shared/PageLoading";
@@ -195,6 +197,13 @@ export default function MessagesPage({
       window.scrollTo({ top: 0, behavior: "instant" });
     }
   }, [selectedId, threadOpen]);
+  useEffect(()=>{
+    const session=previewSession(),intent=birthdayChatIntent(session.tenantId,session.userId);
+    if(!intent||!state.conversations.some(row=>row.id===intent.conversationId))return;
+    const body=takeBirthdayDraft(session.tenantId,session.userId,intent.conversationId);
+    void openConversation(intent.conversationId);
+    if(body&&!state.drafts[intent.conversationId]?.body)void onChange({...state,drafts:{...state.drafts,[intent.conversationId]:{body}}});
+  },[state.conversations]);
   const openedRequest = useRef(0),
     reading = useRef(new Set<string>());
   useEffect(() => {

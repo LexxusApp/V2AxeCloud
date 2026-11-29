@@ -71,6 +71,14 @@ export default async function handler(req: any, res: any) {
     return handleAuditTick(req, res, sb);
   }
 
+  if (job === 'birthdays' && method === 'GET') {
+    const secret=process.env.CRON_SECRET,token=String(req.headers?.authorization||'').replace(/^Bearer\s+/i,'');
+    if(!secret||!secureCompare(token,secret))return sendJson(res,401,{error:'Não autorizado'});
+    const db=getDiscreteSupabaseAdmin();if(!db)return sendJson(res,503,{error:'Supabase não configurado.'});
+    try{const {runBirthdayJobs}=await import('./lib/birthdayDispatch.js');return sendJson(res,200,{ok:true,...await runBirthdayJobs(db)});}
+    catch{return sendJson(res,500,{error:'Não foi possível processar os aniversários.'});}
+  }
+
   if (job === "whatsapp-jobs" && method === "GET") {
     const cronSecret = process.env.CRON_SECRET;
     const authHeader = String(req.headers?.authorization || "").replace(/^Bearer\s+/i, "");

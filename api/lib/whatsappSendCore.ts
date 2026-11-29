@@ -447,7 +447,7 @@ async function sendMetaTemplateMessage(
       // Ritmo por terreiro: campanhas (aviso_gira, mural, broadcast) esperam a vez
       // do próprio tenant sem atrasar envios de outros terreiros.
       await waitTenantSendSlot(opts?.tenantId, tipo);
-      const out = await sendMetaCloudTemplate(phone, templateName, language, components);
+      const out = await sendMetaCloudTemplate(phone, templateName, language, components,{tenantId:opts?.tenantId,source:tipo,idempotencyKey:opts?.tenantId&&variables?.__dispatchKey?'tenant:'+opts.tenantId+':'+String(variables.__dispatchKey):undefined,metadata:{tipo,filhoId:opts?.filhoId}});
       console.log(`[WHATSAPP] template Meta direct (${templateName}) → ${phone.slice(0, 4)}…`);
       return out;
     }
