@@ -1,6 +1,6 @@
 import json,os,pathlib,subprocess,time,threading,re,statistics,sys,signal
 root=pathlib.Path(__file__).resolve().parent;out=pathlib.Path(os.environ['RUNNER_TEMP'])/'capacity-results';out.mkdir(exist_ok=True)
-shard=int(os.environ['CAPACITY_SHARD']);config=json.loads(os.environ.pop('CAPACITY_CONFIG'));assert config['duration']==600 and config['id']==os.environ['EXPECTED_BENCHMARK']
+shard=int(os.environ['CAPACITY_SHARD']);config=json.loads(os.environ.pop('CAPACITY_CONFIG'));assert config['duration'] in (180,600) and config['id']==os.environ['EXPECTED_BENCHMARK'] and set(config['phases'])<=set(['direct','relay'])
 private=pathlib.Path(os.environ['RUNNER_TEMP'])/'capacity-private.json';private.write_text(json.dumps(config));private.chmod(0o600)
 def system():
  cpu=list(map(int,pathlib.Path('/proc/stat').read_text().splitlines()[0].split()[1:]));memory={a.split(':')[0]:int(a.split()[1]) for a in pathlib.Path('/proc/meminfo').read_text().splitlines()};lines=pathlib.Path('/proc/net/snmp').read_text().splitlines();udp={}
@@ -13,12 +13,12 @@ def system():
  return time.monotonic(),cpu,memory['MemAvailable']/1024,udp,sum(v['rx'] for v in net.values()),sum(v['tx'] for v in net.values())
 results=[]
 try:
- for phase in ['direct','relay']:
+ for phase in config['phases']:
   if phase=='relay':
    # Only this ephemeral VM: block UDP to the SFU so relay must use TURNS/TCP.
    subprocess.run(['sudo','iptables','-A','OUTPUT','-p','udp','-d','185.185.82.190','-j','REJECT'],check=True)
   phaseconfig=config['phases'][phase];tokenfile=private.with_name('tokens.json');tokenfile.write_text(json.dumps(phaseconfig['tokens']));tokenfile.chmod(0o600)
-  cmd=[str(root/'capacity-generator'),'-participants','50','-first',str(shard*10),'-count',str(9 if shard==4 else 10),'-videos','50','-audios','50','-resolution','study','-seconds','600','-slots','6','-rotate','-room',phaseconfig['room'],'-tokens',str(tokenfile)]
+  cmd=[str(root/'capacity-generator'),'-participants','50','-first',str(shard*10),'-count',str(9 if shard==4 else 10),'-videos','50','-audios','50','-resolution','study','-seconds',str(config['duration']),'-slots','6','-rotate','-room',phaseconfig['room'],'-tokens',str(tokenfile)]
   if phase=='relay':cmd+=['-relay']
   env={**os.environ,'LIVEKIT_URL':config['url'],'GOMEMLIMIT':'4GiB','GOMAXPROCS':'4'};procs=[];events=[];samples=[];reasons=[];measurement=[False]
   def capture(proc,label):
@@ -57,4 +57,4 @@ try:
 finally:
  private.unlink(missing_ok=True);private.with_name('tokens.json').unlink(missing_ok=True)
  subprocess.run(['sudo','iptables','-D','OUTPUT','-p','udp','-d','185.185.82.190','-j','REJECT'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
-(out/'summary.json').write_text(json.dumps(results));sys.exit(0 if len(results)==2 and all(r['validGenerator'] for r in results) else 1)
+(out/'summary.json').write_text(json.dumps(results));sys.exit(0 if len(results)==len(config['phases']) and all(r['validGenerator'] for r in results) else 1)
