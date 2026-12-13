@@ -1,0 +1,71 @@
+name: Video capacity - 50 simultaneous publishers
+on:
+  workflow_dispatch:
+    inputs:
+      benchmark_id:
+        description: Identifier provisioned by the VPS controller
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: axecloud-video-capacity
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.27.5'
+          cache-dependency-path: scripts/video-capacity/go.sum
+      - name: Verify and compile the synthetic media client
+        working-directory: scripts/video-capacity
+        run: |
+          go test ./...
+          CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o capacity-generator .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: capacity-generator
+          path: scripts/video-capacity/capacity-generator
+          retention-days: 1
+  participants:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 32
+    strategy:
+      fail-fast: false
+      max-parallel: 5
+      matrix:
+        shard: [0, 1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v4
+        with:
+          name: capacity-generator
+          path: scripts/video-capacity
+      - name: Prepare isolated generator
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          chmod +x scripts/video-capacity/capacity-generator
+          sudo sysctl -w net.core.rmem_max=16777216 net.core.wmem_max=16777216 net.core.rmem_default=4194304 net.core.wmem_default=4194304
+          if [ "$SHARD" = 4 ]; then
+            cd scripts/video-capacity
+            npm install --no-save --package-lock=false livekit-client@2.25.0 playwright@1.61.1
+            npx playwright install --with-deps chromium
+          fi
+      - name: Measure direct and forced-TURNS calls
+        env:
+          CAPACITY_SHARD: ${{ matrix.shard }}
+          CAPACITY_CONFIG: ${{ secrets[format('AXECLOUD_CAPACITY_SHARD_{0}', matrix.shard)] }}
+          EXPECTED_BENCHMARK: ${{ inputs.benchmark_id }}
+        run: python3 scripts/video-capacity/worker.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: capacity-shard-${{ matrix.shard }}
+          path: ${{ runner.temp }}/capacity-results
+          retention-days: 1
