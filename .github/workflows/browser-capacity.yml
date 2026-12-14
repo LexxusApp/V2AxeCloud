@@ -32,9 +32,11 @@ jobs:
           else
             npx playwright install chromium
           fi
-          if ! command -v ffmpeg >/dev/null; then sudo apt-get install -y -qq ffmpeg; fi
-          ffmpeg -hide_banner -loglevel error -f lavfi -i testsrc2=size=960x540:rate=25 -t 2 -pix_fmt yuv420p -f yuv4mpegpipe "$RUNNER_TEMP/camera.y4m"
-          ffmpeg -hide_banner -loglevel error -i pkg/provider/resources/change-benjamin.ogg -ar 48000 -ac 1 "$RUNNER_TEMP/voice.wav"
+          python3 -m pip install -q --target "$RUNNER_TEMP/ffmpeg-python" imageio-ffmpeg==0.6.0
+          export PYTHONPATH="$RUNNER_TEMP/ffmpeg-python"
+          FFMPEG_BIN=$(python3 -c 'import imageio_ffmpeg;print(imageio_ffmpeg.get_ffmpeg_exe())')
+          "$FFMPEG_BIN" -hide_banner -loglevel error -f lavfi -i testsrc2=size=960x540:rate=25 -t 2 -pix_fmt yuv420p -f yuv4mpegpipe "$RUNNER_TEMP/camera.y4m"
+          "$FFMPEG_BIN" -hide_banner -loglevel error -i pkg/provider/resources/change-benjamin.ogg -ar 48000 -ac 1 "$RUNNER_TEMP/voice.wav"
       - name: Measure 50 cameras and microphones using the product browser options
         env:
           CAPACITY_SHARD: ${{ matrix.shard }}
