@@ -4,7 +4,7 @@ const require=createRequire(import.meta.url),{chromium}=require('playwright');
 const config=JSON.parse(fs.readFileSync(process.argv[2],'utf8')),phase=process.argv[3],peerId=Number(process.argv[4]),token=config.phases[phase].tokens[String(peerId)];
 const sdk=fs.readFileSync(require.resolve('livekit-client').replace(/livekit-client\.(esm|umd)\.js$/,'livekit-client.umd.js'));
 const server=http.createServer((req,res)=>{res.setHeader('Content-Type',req.url==='/sdk.js'?'application/javascript':'text/html');res.end(req.url==='/sdk.js'?sdk:'<!doctype html><body><script src="/sdk.js"></script>');});await new Promise(r=>server.listen(0,'127.0.0.1',r));
-const browser=await chromium.launch({headless:true,args:['--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream','--autoplay-policy=no-user-gesture-required','--mute-audio','--use-file-for-fake-video-capture='+process.env.CAPACITY_FAKE_VIDEO,'--use-file-for-fake-audio-capture='+process.env.CAPACITY_FAKE_AUDIO]});
+const browser=await chromium.launch({headless:true,executablePath:process.env.CAPACITY_BROWSER_EXECUTABLE||undefined,args:['--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream','--autoplay-policy=no-user-gesture-required','--mute-audio','--use-file-for-fake-video-capture='+process.env.CAPACITY_FAKE_VIDEO,'--use-file-for-fake-audio-capture='+process.env.CAPACITY_FAKE_AUDIO]});
 try{
  const context=await browser.newContext({permissions:['camera','microphone'],viewport:{width:1920,height:1080}}),page=await context.newPage();await page.goto(`http://127.0.0.1:${server.address().port}`);
  await page.evaluate(async({token,url,relay})=>{

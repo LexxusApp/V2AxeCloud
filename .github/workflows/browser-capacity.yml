@@ -27,7 +27,11 @@ jobs:
         run: |
           sudo sysctl -w net.core.rmem_max=16777216 net.core.wmem_max=16777216 net.core.rmem_default=4194304 net.core.wmem_default=4194304
           npm install --no-save --package-lock=false livekit-client@2.25.0 playwright@1.61.1
-          npx playwright install --with-deps chromium
+          if command -v google-chrome >/dev/null; then
+            echo "CAPACITY_BROWSER_EXECUTABLE=$(command -v google-chrome)" >> "$GITHUB_ENV"
+          else
+            npx playwright install chromium
+          fi
           if ! command -v ffmpeg >/dev/null; then sudo apt-get install -y -qq ffmpeg; fi
           ffmpeg -hide_banner -loglevel error -f lavfi -i testsrc2=size=960x540:rate=25 -t 2 -pix_fmt yuv420p -f yuv4mpegpipe "$RUNNER_TEMP/camera.y4m"
           ffmpeg -hide_banner -loglevel error -i pkg/provider/resources/change-benjamin.ogg -ar 48000 -ac 1 "$RUNNER_TEMP/voice.wav"
