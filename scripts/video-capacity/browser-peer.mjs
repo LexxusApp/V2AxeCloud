@@ -13,7 +13,7 @@ try{
   r.on(L.RoomEvent.TrackPublished,()=>selectVideos());r.on(L.RoomEvent.ParticipantConnected,()=>selectVideos());r.on(L.RoomEvent.TrackSubscriptionFailed,()=>window.failures++);r.on(L.RoomEvent.Reconnecting,()=>window.reconnects++);r.on(L.RoomEvent.Disconnected,()=>window.disconnects++);
   window.mediaElements=new Map();document.body.style.cssText='margin:0;display:grid;grid-template-columns:repeat(3,640px);grid-auto-rows:360px;gap:0';r.on(L.RoomEvent.TrackSubscribed,t=>{const el=t.attach();el.muted=true;if(t.kind==='video'){el.style.cssText='width:640px;height:360px;display:block;object-fit:contain';el.dataset.capacityVideo='true';}else{el.style.display='none';}mediaElements.set(t,el);document.body.appendChild(el);});r.on(L.RoomEvent.TrackUnsubscribed,t=>{mediaElements.get(t)?.remove();mediaElements.delete(t);for(const el of t.detach())el.remove();});
   await r.connect(url,token,{autoSubscribe:false,rtcConfig:{iceTransportPolicy:relay?'relay':'all',...(relay&&tlsServer?{iceServers:[tlsServer]}:{})}});await r.localParticipant.setMicrophoneEnabled(true);await r.localParticipant.setCameraEnabled(true);selectVideos();setInterval(selectVideos,5000);
- },{token,url:config.url,relay:phase==='relay',tlsServer:config.tlsServer});
+ },{token,url:config.url,relay:phase==='relay',tlsServer:config.tlsServers?.[String(peerId)]||config.tlsServer});
  console.log(JSON.stringify({event:'joined',id:peerId,browser:true,phase}));
  let startAt;const deadline=Date.now()+900000;
  while(Date.now()<deadline){startAt=await page.evaluate(()=>{try{return JSON.parse(r.metadata||'{}').startAt}catch{return null}});if(startAt)break;await new Promise(r=>setTimeout(r,1000));}if(!startAt)throw Error('Browser barrier timeout');
