@@ -1,0 +1,47 @@
+name: Fifty real browser peers
+run-name: Browser capacity ${{ inputs.benchmark_id }}
+on:
+  workflow_dispatch:
+    inputs:
+      benchmark_id:
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: axecloud-real-browser-capacity
+  cancel-in-progress: false
+jobs:
+  browsers:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+    steps:
+      - uses: actions/checkout@v6
+      - name: Prepare browser clients and synthetic camera and voice
+        working-directory: scripts/video-capacity
+        run: |
+          sudo sysctl -w net.core.rmem_max=16777216 net.core.wmem_max=16777216 net.core.rmem_default=4194304 net.core.wmem_default=4194304
+          npm install --no-save --package-lock=false livekit-client@2.25.0 playwright@1.61.1
+          npx playwright install --with-deps chromium
+          if ! command -v ffmpeg >/dev/null; then sudo apt-get install -y -qq ffmpeg; fi
+          ffmpeg -hide_banner -loglevel error -f lavfi -i testsrc2=size=960x540:rate=25 -t 2 -pix_fmt yuv420p -f yuv4mpegpipe "$RUNNER_TEMP/camera.y4m"
+          ffmpeg -hide_banner -loglevel error -i pkg/provider/resources/change-benjamin.ogg -ar 48000 -ac 1 "$RUNNER_TEMP/voice.wav"
+      - name: Measure 50 cameras and microphones using the product browser options
+        env:
+          CAPACITY_SHARD: ${{ matrix.shard }}
+          CAPACITY_CONFIG: ${{ secrets[format('AXE_BROWSER_SHARD_{0}', matrix.shard)] }}
+          EXPECTED_BENCHMARK: ${{ inputs.benchmark_id }}
+          CAPACITY_FAKE_VIDEO: ${{ runner.temp }}/camera.y4m
+          CAPACITY_FAKE_AUDIO: ${{ runner.temp }}/voice.wav
+        run: python3 scripts/video-capacity/browser-worker.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: browser-shard-${{ matrix.shard }}
+          path: ${{ runner.temp }}/browser-results
+          retention-days: 1
