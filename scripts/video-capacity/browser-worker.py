@@ -31,7 +31,7 @@ try:
   before=system();udpbase=before[3];began=time.monotonic();bad=0
   while any(p.poll() is None for _,p in procs):
    time.sleep(5);now=system();dt=now[0]-before[0];d=[a-b for a,b in zip(now[1],before[1])];total=sum(d[:8]);entry={'at':time.time(),'measurement':measurement[0],'cpuPct':100*(total-d[3]-d[4])/max(1,total),'availableMiB':now[2],'rxMbps':(now[4]-before[4])*8/dt/1e6,'txMbps':(now[5]-before[5])*8/dt/1e6,'udpErrors':{k:now[3].get(k,0)-udpbase.get(k,0) for k in ['InErrors','RcvbufErrors','SndbufErrors']}};samples.append(entry);before=now
-   bad=bad+1 if entry['cpuPct']>85 or entry['availableMiB']<2048 else 0
+   bad=bad+1 if (measurement[0] and entry['cpuPct']>85) or entry['availableMiB']<2048 else 0
    if bad>=4:reasons.append('browser-generator-resource-guard')
    if time.monotonic()-began>config['duration']+500:reasons.append('phase-timeout')
    if any(p.poll() not in (None,0) for _,p in procs):reasons.append('browser-exit')
