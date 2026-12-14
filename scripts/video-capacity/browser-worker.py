@@ -1,6 +1,6 @@
 import json,os,pathlib,subprocess,time,threading,re,sys,signal
 root=pathlib.Path(__file__).resolve().parent;out=pathlib.Path(os.environ['RUNNER_TEMP'])/'browser-results';out.mkdir(exist_ok=True)
-shard=int(os.environ['CAPACITY_SHARD']);config=json.loads(os.environ.pop('CAPACITY_CONFIG'));assert config['duration']==180 and config['id']==os.environ['EXPECTED_BENCHMARK']
+shard=int(os.environ['CAPACITY_SHARD']);config=json.loads(os.environ.pop('CAPACITY_CONFIG'));assert config['duration'] in (180,600) and config['id']==os.environ['EXPECTED_BENCHMARK']
 private=pathlib.Path(os.environ['RUNNER_TEMP'])/'browser-private.json';private.write_text(json.dumps(config));private.chmod(0o600)
 def system():
  cpu=list(map(int,pathlib.Path('/proc/stat').read_text().splitlines()[0].split()[1:]));memory={a.split(':')[0]:int(a.split()[1]) for a in pathlib.Path('/proc/meminfo').read_text().splitlines()};lines=pathlib.Path('/proc/net/snmp').read_text().splitlines();udp={}
@@ -33,7 +33,7 @@ try:
    time.sleep(5);now=system();dt=now[0]-before[0];d=[a-b for a,b in zip(now[1],before[1])];total=sum(d[:8]);entry={'at':time.time(),'measurement':measurement[0],'cpuPct':100*(total-d[3]-d[4])/max(1,total),'availableMiB':now[2],'rxMbps':(now[4]-before[4])*8/dt/1e6,'txMbps':(now[5]-before[5])*8/dt/1e6,'udpErrors':{k:now[3].get(k,0)-udpbase.get(k,0) for k in ['InErrors','RcvbufErrors','SndbufErrors']}};samples.append(entry);before=now
    bad=bad+1 if entry['cpuPct']>85 or entry['availableMiB']<2048 else 0
    if bad>=4:reasons.append('browser-generator-resource-guard')
-   if time.monotonic()-began>650:reasons.append('phase-timeout')
+   if time.monotonic()-began>config['duration']+500:reasons.append('phase-timeout')
    if any(p.poll() not in (None,0) for _,p in procs):reasons.append('browser-exit')
    if reasons:
     for _,p in procs:
