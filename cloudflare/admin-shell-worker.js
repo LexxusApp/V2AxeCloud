@@ -134,8 +134,23 @@ export default {
       return secure(upstream, url.pathname);
     }
 
+    if (
+      url.pathname === '/' &&
+      request.method === 'POST' &&
+      request.headers.get('Sec-Fetch-Mode') === 'navigate'
+    ) {
+      // Recover a top-level navigation without replaying its POST body.
+      return secure(new Response(null, {
+        status: 303,
+        headers: { Location: '/', 'Cache-Control': 'no-store' },
+      }), url.pathname);
+    }
+
     if (request.method !== 'GET' && request.method !== 'HEAD') {
-      return secure(new Response('Method Not Allowed', { status: 405 }), url.pathname);
+      return secure(new Response('Method Not Allowed', {
+        status: 405,
+        headers: { Allow: 'GET, HEAD' },
+      }), url.pathname);
     }
 
     if (ASSET_PATH_RE.test(url.pathname)) {
