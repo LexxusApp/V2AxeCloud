@@ -1,7 +1,7 @@
 import React from "react";
 
 const christmasStart = Date.parse("2026-12-10T00:00:00-03:00");
-const newYearStart = Date.parse("2026-12-31T00:00:00-03:00");
+const newYearStart = Date.parse("2026-12-26T00:00:00-03:00");
 const greetingStart = Date.parse("2027-01-01T00:00:00-03:00");
 const newYearEnd = Date.parse("2027-01-02T00:00:00-03:00");
 const greetingKey = "axecloud:new-year-greeting:2027";
