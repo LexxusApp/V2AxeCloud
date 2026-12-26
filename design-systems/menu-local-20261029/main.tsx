@@ -93,7 +93,7 @@ import "./desktop-density.css";
 import "./seasonal-brand.css";
 import SeasonalBrandLights from "./SeasonalBrandLights";
 import { seasonalBrandMark } from "./seasonalBrandMark";
-import { NewYearMark, useSeasonalBrand } from "./NewYearBrand";
+import { NewYearFireworks, NewYearMark, useSeasonalBrand } from "./NewYearBrand";
 import { LocalFeedbackProvider, useLocalFeedback } from "./LocalFeedback";
 import {
   financialToday,
@@ -1009,7 +1009,8 @@ function Prototype() {
         Ir para o conteúdo
       </a>
       <aside className="desktop-sidebar">
-        <div className="brand">
+        <div className={newYear ? "brand new-year-brand" : "brand"}>
+          {newYear && <NewYearFireworks />}
           {newYear ? <NewYearMark /> : (
             <img className={christmas ? "seasonal-trident" : undefined} src={brandMark} alt="" loading="eager" decoding="async" />
           )}
@@ -1033,10 +1034,11 @@ function Prototype() {
               onClick={toggleCollapsed}
             />
             <button
-              className="mobile-brand"
+              className={newYear ? "mobile-brand new-year-brand" : "mobile-brand"}
               onClick={() => navigate("dashboard")}
               aria-label="AxéCloud, início"
             >
+              {newYear && <NewYearFireworks />}
               {newYear ? <NewYearMark /> : (
                 <img className={christmas ? "seasonal-trident" : undefined} src={brandMark} alt="" loading="eager" decoding="async" />
               )}

@@ -39,6 +39,15 @@ export function useSeasonalBrand() {
   return { christmas, newYear, animate, greet };
 }
 
+export function NewYearFireworks() {
+  return (
+    <span className="new-year-fireworks" aria-hidden="true">
+      <span className="new-year-firework" />
+      <span className="new-year-firework" />
+    </span>
+  );
+}
+
 export function NewYearMark() {
   return (
     <span className="new-year-mark" aria-hidden="true">

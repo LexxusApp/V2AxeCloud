@@ -113,6 +113,101 @@
 .new-year-spark:last-child { inset: 4px auto auto 4px; }
 .new-year-cloud { position: relative; }
 
+.new-year-brand {
+  position: relative;
+  isolation: isolate;
+}
+
+.prototype .new-year-brand > .new-year-fireworks {
+  display: block;
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.new-year-firework {
+  --firework-bright: #ffe5a2;
+  --firework-soft: #eab95c;
+  --firework-delay: -.65s;
+  position: absolute;
+  top: 30%;
+  left: 57px;
+  width: 2px;
+  height: 2px;
+}
+
+.new-year-firework + .new-year-firework {
+  --firework-bright: #fff7dc;
+  --firework-soft: #edcf84;
+  --firework-delay: -2.55s;
+  top: 45%;
+  left: 160px;
+}
+
+.new-year-firework::before,
+.new-year-firework::after {
+  content: "";
+  position: absolute;
+  width: 2px;
+  border-radius: 50%;
+  opacity: 0;
+  animation-duration: 3.8s;
+  animation-delay: var(--firework-delay);
+  animation-iteration-count: infinite;
+}
+
+.new-year-firework::before {
+  height: 2px;
+  box-shadow:
+    0 -25px var(--firework-bright), 14px -20px var(--firework-soft),
+    25px -8px var(--firework-bright), 23px 9px var(--firework-soft),
+    15px 19px var(--firework-bright), 0 24px var(--firework-soft),
+    -13px 18px var(--firework-bright), -24px 9px var(--firework-soft),
+    -24px -7px var(--firework-bright), -15px -18px var(--firework-soft),
+    3px -15px var(--firework-soft), 12px -7px var(--firework-bright),
+    11px 7px var(--firework-soft), 2px 13px var(--firework-bright),
+    -10px 8px var(--firework-soft), -12px -4px var(--firework-bright),
+    -6px -12px var(--firework-soft);
+  animation-name: new-year-firework-burst;
+  animation-timing-function: var(--ease-out, cubic-bezier(.23, 1, .32, 1));
+}
+
+.new-year-firework::after {
+  height: 11px;
+  background: linear-gradient(var(--firework-bright) 14%, transparent);
+  animation-name: new-year-firework-trail;
+  animation-timing-function: linear;
+}
+
+@keyframes new-year-firework-burst {
+  0%, 10% { opacity: 0; transform: scale(.22); }
+  15% { opacity: .9; transform: scale(.55); }
+  30% { opacity: .67; transform: translateY(2px) scale(.92); }
+  49%, 100% { opacity: 0; transform: translateY(7px) scale(1.12); }
+}
+
+@keyframes new-year-firework-trail {
+  0% { opacity: 0; transform: translateY(24px) scaleY(.65); }
+  4% { opacity: .8; }
+  11%, 100% { opacity: 0; transform: translateY(-1px) scaleY(1); }
+}
+
+.is-collapsed .desktop-sidebar .new-year-firework {
+  left: 33%;
+  transform: scale(.76);
+}
+
+.is-collapsed .desktop-sidebar .new-year-firework + .new-year-firework { left: 66%; }
+
+.mobile-brand .new-year-firework {
+  left: 25%;
+  transform: scale(.52);
+}
+
+.mobile-brand .new-year-firework + .new-year-firework { left: 75%; }
+
 .new-year-shine {
   position: absolute;
   inset: 0;
@@ -197,4 +292,6 @@
   .has-new-year-motion .new-year-star,
   .has-new-year-motion .new-year-spark,
   .has-new-year-motion .new-year-shine { animation: none; }
+  .new-year-firework::before,
+  .new-year-firework::after { animation: none; }
 }
