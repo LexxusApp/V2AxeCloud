@@ -40,12 +40,7 @@ export function useSeasonalBrand() {
 }
 
 export function NewYearFireworks() {
-  return (
-    <span className="new-year-fireworks" aria-hidden="true">
-      <span className="new-year-firework" />
-      <span className="new-year-firework" />
-    </span>
-  );
+  return <span className="new-year-fireworks" aria-hidden="true" />;
 }
 
 export function NewYearMark() {

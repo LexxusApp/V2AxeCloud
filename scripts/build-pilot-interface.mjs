@@ -11,7 +11,7 @@ const root=path.resolve('design-systems/menu-local-20261029');
 const outDir=path.resolve('artifacts/pilot-release-20261101/dist');
 const prefix='/assets/pilot-20261101/';
 const buildId=createPilotBuildId();
-const publicFiles=['brand/trident-christmas-wide-20261210.png','brand/trident-christmas-20261210.png','trident-cropped.png','dashboard/gira-caboclo.webp','dashboard/command-forest.webp'];
+const publicFiles=['brand/trident-christmas-wide-20261210.png','brand/trident-christmas-20261210.png','brand/fireworks-ellie.webp','brand/fireworks-ellie-license.txt','trident-cropped.png','dashboard/gira-caboclo.webp','dashboard/command-forest.webp'];
 // Preserve versões anteriores dos arquivos gerados para abas já abertas.
 const assetHistory=readPilotAssetHistory(outDir);
 fs.rmSync(path.join(outDir,'index.html'),{force:true});
