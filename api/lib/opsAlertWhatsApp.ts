@@ -7,13 +7,13 @@ function resolveOpsAlertPhones(): string[] {
     process.env.AUTOPOST_WHATSAPP_TO,
   ]
     .map((v) => String(v || "").trim())
-    .find(Boolean) || "5511920033501";
+    .find(Boolean) || "";
   const out: string[] = [];
   for (const part of raw.split(/[,;\s]+/)) {
     const msisdn = normalizeBrazilMsisdn(part);
     if (msisdn && !out.includes(msisdn)) out.push(msisdn);
   }
-  return out.length ? out : ["5511920033501"];
+  return out;
 }
 
 function packLegacyAlertLine(parts: Array<string | null | undefined>, max = 900): string {
@@ -162,7 +162,7 @@ export async function notifyOpsPersistentFailure(opts: {
   tenant_nome?: string | null;
 }): Promise<void> {
   const phones = resolveOpsAlertPhones();
-  const phoneList = phones.length ? phones : ["5511920033501"];
+  const phoneList = phones;
   const summary = `Falha em ${opts.feature}: ${opts.error_message.slice(0, 60)}`;
 
   for (const phone of phoneList) {

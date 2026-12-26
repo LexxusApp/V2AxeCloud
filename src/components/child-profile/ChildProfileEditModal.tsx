@@ -143,24 +143,6 @@ export function ChildProfileEditModal({
                   className={fieldInput}
                 />
               </div>
-              <div>
-                <label className={fieldLabel}>CPF completo</label>
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  maxLength={11}
-                  minLength={6}
-                  pattern="\d{6}|\d{11}"
-                  title="Informe o CPF completo (11 dígitos) ou, no mínimo, os 6 primeiros"
-                  value={String(editData.cpf || '').replace(/\D/g, '').slice(0, 11)}
-                  onChange={(e) => onChange('cpf', e.target.value.replace(/\D/g, '').slice(0, 11))}
-                  placeholder="Ex.: 12345678900"
-                  className={fieldInput}
-                />
-                <p className="mt-1 text-[10px] text-[#8A8070]">
-                  11 dígitos liberam o comprovante automático. Os 6 primeiros continuam sendo a senha de acesso.
-                </p>
-              </div>
               <div className="col-span-2 sm:col-span-2">
                 <label className={fieldLabel}>WhatsApp</label>
                 <input

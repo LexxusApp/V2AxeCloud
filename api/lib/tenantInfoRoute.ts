@@ -5,7 +5,7 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import dotenv from "dotenv";
 import { applyDiscreteRouteCors } from "./corsOrigins.js";
-import { getConsoleAdminEmailAllowlist } from "./consoleAdmin.js";
+import { isConsoleGlobalAdmin } from "./consoleAdmin.js";
 import { verifyUser } from "./verifyUser.js";
 import { safeErrorMessage } from "./safeError.js";
 import { getBearerToken } from "./requireAuth.js";
@@ -51,8 +51,10 @@ async function fetchPerfilLiderByUserId(sb: SupabaseClient, userId: string) {
 }
 
 const SUPABASE_URL =
-  process.env.VITE_SUPABASE_URL ||
+  process.env.INTERNAL_SUPABASE_URL ||
+  process.env.SUPABASE_INTERNAL_URL ||
   process.env.SUPABASE_URL ||
+  process.env.VITE_SUPABASE_URL ||
   process.env.NEXT_PUBLIC_SUPABASE_URL;
 const SUPABASE_SERVICE_ROLE_KEY =
   process.env.SUPABASE_SERVICE_ROLE_KEY ||
@@ -81,8 +83,6 @@ export async function handleTenantInfoRoute(req: { method?: string; query?: Reco
 
   const q = req.query || {};
   const userId = typeof q.userId === "string" ? q.userId : Array.isArray(q.userId) ? q.userId[0] : "";
-  const emailRaw = typeof q.email === "string" ? q.email : Array.isArray(q.email) ? q.email[0] : "";
-  const email = (emailRaw || "").toLowerCase().trim();
 
   if (!userId) {
     return res.status(400).json({ error: "UserId is required" });
@@ -102,13 +102,14 @@ export async function handleTenantInfoRoute(req: { method?: string; query?: Reco
   if (authErr || !authUser || authUser.id !== userId) {
     return res.status(401).json({ error: "Sessão inválida" });
   }
+  const email = String(authUser.email || '').toLowerCase().trim();
 
   const sb = supabaseAdmin;
 
   try {
     const { data: childByUser, error: childByUserErr } = await sb
       .from("filhos_de_santo")
-      .select("id, nome, lider_id, tenant_id")
+      .select("id, nome, user_id, lider_id, tenant_id")
       .eq("user_id", userId)
       .limit(1);
     if (childByUserErr) throw childByUserErr;
@@ -117,11 +118,11 @@ export async function handleTenantInfoRoute(req: { method?: string; query?: Reco
     if (!linkedChild && email) {
       const byEmail = await sb
         .from("filhos_de_santo")
-        .select("id, nome, lider_id, tenant_id")
+        .select("id, nome, user_id, lider_id, tenant_id")
         .eq("email", email)
         .limit(1);
       if (byEmail.error) throw byEmail.error;
-      linkedChild = byEmail.data?.[0] ?? null;
+      linkedChild = byEmail.data?.find(row => row.user_id === authUser.id) ?? null;
     }
 
     if (!linkedChild && email) {
@@ -129,11 +130,11 @@ export async function handleTenantInfoRoute(req: { method?: string; query?: Reco
       if (shadowF?.[1]) {
         const byShadow = await sb
           .from("filhos_de_santo")
-          .select("id, nome, lider_id, tenant_id")
+          .select("id, nome, user_id, lider_id, tenant_id")
           .eq("id", shadowF[1])
           .maybeSingle();
         if (byShadow.error) throw byShadow.error;
-        linkedChild = byShadow.data ?? null;
+        linkedChild = byShadow.data?.user_id === authUser.id ? byShadow.data : null;
       }
     }
 
@@ -227,9 +228,7 @@ export async function handleTenantInfoRoute(req: { method?: string; query?: Reco
     }
     if (subRes.error) throw subRes.error;
 
-    const isSuperAdmin =
-      profileRes.data?.is_admin_global === true ||
-      (email && getConsoleAdminEmailAllowlist().includes(email));
+    const isSuperAdmin = await isConsoleGlobalAdmin(sb, authUser);
 
     // Não auto-cria perfil admin global via endpoint público — perfil deve existir ou ser criado no onboarding.
 
@@ -244,11 +243,11 @@ export async function handleTenantInfoRoute(req: { method?: string; query?: Reco
       if (!childData && email) {
         const r2 = await sb
           .from("filhos_de_santo")
-          .select("lider_id, tenant_id")
+          .select("user_id, lider_id, tenant_id")
           .eq("email", email)
           .limit(1);
         if (r2.error) throw r2.error;
-        childData = r2.data?.[0] ?? null;
+        childData = r2.data?.find(row => row.user_id === authUser.id) ?? null;
       }
 
       if (childData) {
@@ -326,7 +325,7 @@ export async function handleTenantInfoRoute(req: { method?: string; query?: Reco
 
     res.setHeader(
       "Cache-Control",
-      whatsappMissing ? "private, no-store, must-revalidate" : "private, max-age=30, stale-while-revalidate=120"
+      "private, no-store, must-revalidate"
     );
     return res.json({
       nome_terreiro: profileRes.data?.nome_terreiro || null,

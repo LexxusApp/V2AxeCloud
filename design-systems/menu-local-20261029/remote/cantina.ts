@@ -55,3 +55,10 @@ registerWriter('cantina',async(next:CantinaState,before:CantinaState)=>{
   publishValue('cantina',{...before,cart:next.cart,memberId:next.memberId,products:[...before.products.filter(row=>!row.transient),...next.products.filter(row=>row.transient)]});
   if(added.length||settlements.length)await refreshResource('finance');await refreshResource('cantina');if(automaticNoticeId)void sendAutomaticCantinaNotice(automaticNoticeId);
 });
+
+export async function cancelCantinaSale(sale:import('../cantina').Consumption,reason:string,requestId:string){
+ const cents=sale.lines.reduce((sum,line)=>sum+line.cents*line.quantity,0);
+ const result:any=await checked(supabase.rpc('piloto_cancelar_cantina',{p_tenant:previewSession().tenantId,p_transacao:sale.id,p_request:requestId,p_status:sale.settled?'pago':'pendente',p_centavos:cents,p_motivo:reason.trim()}));
+ if(result.id!==sale.id||result.status!=='cancelado')throw Error('O servidor não confirmou a remoção. Confira o histórico antes de repetir.');
+ await Promise.all([refreshResource('cantina'),refreshResource('finance')]);
+}

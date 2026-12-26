@@ -1,0 +1,1 @@
+export const supabase={auth:{refreshSession:async()=>({data:{session:{access_token:'test'}}})}};

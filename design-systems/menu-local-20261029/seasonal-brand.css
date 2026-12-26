@@ -1,0 +1,200 @@
+/* The seasonal PNG has transparent side margins. Cover the portrait frame so
+   the golden trident retains its original visual size, with room for the hat. */
+.prototype .brand > img.seasonal-trident {
+  width: 38px;
+  height: 43px;
+  object-fit: cover;
+  flex-shrink: 0;
+  /* Align the visible stem with the wordmark's glyphs, not its line box. */
+  transform: translateY(-10px);
+}
+
+.prototype.is-collapsed .desktop-sidebar .brand > img.seasonal-trident {
+  transform: none;
+}
+
+.prototype .topbar-context .mobile-brand img.seasonal-trident {
+  width: 32px;
+  height: 36px;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+
+/* Absolute decoration: never change the wordmark's line box or the mark's frame. */
+.brand > .brand-wordmark {
+  position: relative;
+  isolation: isolate;
+}
+
+.brand-wordmark > .brand-lights {
+  position: absolute;
+  top: -7px;
+  left: -9px;
+  width: calc(100% + 18px);
+  height: calc(100% + 14px);
+  overflow: visible;
+  pointer-events: none;
+}
+
+.brand-lights-wire {
+  fill: none;
+  stroke: #7a845c;
+  stroke-width: .85;
+  opacity: .65;
+}
+
+.brand-light { animation: brand-light-twinkle 2.4s ease-in-out infinite; }
+.brand-light-gold { fill: #ffe28b; }
+.brand-light-red { fill: #ff8275; }
+.brand-light-green { fill: #96f3ac; }
+.brand-light-halo { opacity: .42; }
+.brand-light-core { fill: #fff8e4; }
+.brand-light-phase-1 { animation-delay: -.8s; }
+.brand-light-phase-2 { animation-delay: -1.6s; }
+
+@keyframes brand-light-twinkle {
+  0%, 15%, 100% { opacity: .12; }
+  40%, 60% { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .brand-light { animation: none; opacity: .8; }
+}
+
+.prototype .brand,
+.prototype .topbar-context {
+  position: relative;
+}
+
+.prototype .brand > .new-year-mark,
+.prototype .mobile-brand > .new-year-mark {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 36px;
+}
+
+.prototype .new-year-mark img {
+  display: block;
+  width: 22px;
+  height: 30px;
+  object-fit: contain;
+}
+
+.new-year-sparkle {
+  position: absolute;
+  top: -3px;
+  right: 1px;
+  width: 9px;
+  height: 9px;
+  pointer-events: none;
+}
+
+.new-year-star {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(145deg, #fffdf3 30%, #ffe19a 80%);
+  clip-path: polygon(50% 0, 63% 38%, 100% 50%, 63% 62%, 50% 100%, 37% 62%, 0 50%, 37% 38%);
+}
+
+.new-year-spark {
+  position: absolute;
+  inset: 3px auto auto 3px;
+  width: 2px;
+  height: 2px;
+  border-radius: 50%;
+  background: #fff9df;
+  opacity: 0;
+}
+
+.new-year-spark:last-child { inset: 4px auto auto 4px; }
+.new-year-cloud { position: relative; }
+
+.new-year-shine {
+  position: absolute;
+  inset: 0;
+  color: #fff4ca;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.has-new-year-motion .new-year-star {
+  animation: new-year-star-open 800ms var(--ease-out, cubic-bezier(.23, 1, .32, 1));
+}
+
+.has-new-year-motion .new-year-spark {
+  animation: new-year-spark-left 700ms var(--ease-out, cubic-bezier(.23, 1, .32, 1)) 180ms;
+}
+
+.has-new-year-motion .new-year-spark:last-child { animation-name: new-year-spark-right; }
+
+.has-new-year-motion .new-year-shine {
+  animation: new-year-cloud-shine 1100ms linear 420ms;
+}
+
+@keyframes new-year-star-open {
+  0% { transform: scale(.92); opacity: .35; }
+  38% { transform: scale(1.45) rotate(14deg); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+@keyframes new-year-spark-left {
+  15% { opacity: .95; }
+  100% { transform: translate(-9px, -5px); opacity: 0; }
+}
+
+@keyframes new-year-spark-right {
+  15% { opacity: .95; }
+  100% { transform: translate(8px, -4px); opacity: 0; }
+}
+
+@keyframes new-year-cloud-shine {
+  0% { clip-path: inset(0 100% 0 0); opacity: 0; }
+  18% { clip-path: inset(0 72% 0 0); opacity: .95; }
+  82% { clip-path: inset(0 0 0 72%); opacity: .9; }
+  100% { clip-path: inset(0 0 0 100%); opacity: 0; }
+}
+
+.new-year-greeting {
+  position: absolute;
+  top: calc(50% + 17px);
+  left: 65px;
+  color: #ffe3a0;
+  font-size: 10px;
+  font-weight: 650;
+  line-height: 1.3;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.new-year-greeting:not(:empty) {
+  animation: new-year-greeting-fade 180ms var(--ease-out, cubic-bezier(.23, 1, .32, 1));
+}
+
+.is-collapsed .desktop-sidebar .new-year-greeting {
+  inset-inline: 0;
+  top: calc(50% + 20px);
+  text-align: center;
+}
+
+.new-year-mobile-greeting { display: none; }
+
+@media (max-width: 920px) {
+  .new-year-mobile-greeting {
+    display: block;
+    top: 100%;
+    left: 0;
+    color: #735318;
+  }
+}
+
+@keyframes new-year-greeting-fade { from { opacity: 0; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .has-new-year-motion .new-year-star,
+  .has-new-year-motion .new-year-spark,
+  .has-new-year-motion .new-year-shine { animation: none; }
+}

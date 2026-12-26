@@ -8,9 +8,11 @@ export function automationJobs(mode,now=new Date()) {
  if(mode!=='dispatch')throw Error('Unknown automation mode');
  const parts=new Intl.DateTimeFormat('en-US',{timeZone:'America/Sao_Paulo',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(now);
  const hour=Number(parts.find(p=>p.type==='hour').value),minute=Number(parts.find(p=>p.type==='minute').value);
- const jobs=hour>=9&&hour<20?['birthdays']:[];
+ const jobs=hour>=8&&hour<22?['night-outbound']:[];
+ if(hour>=9&&hour<20)jobs.push('birthdays');
  if(hour===12&&minute<5)jobs.push('whatsapp-jobs');
  else if(hour>=12&&hour<=20&&minute%30<5)jobs.push('mensalidades');
+ if(hour>=7&&hour<=21&&minute%30<5&&!(hour===12&&minute<5))jobs.push('gira-reminders');
  return jobs;
 }
 async function run() {

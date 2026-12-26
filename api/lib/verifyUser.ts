@@ -1,3 +1,5 @@
+import { assertLiveMemberSession } from './memberSessionAccess.js';
+import { assertLiveAuthSession } from './liveAuthSession.js';
 import type { SupabaseClient, User } from "@supabase/supabase-js";
 
 const TOKEN_CACHE_MS = 20_000;
@@ -39,7 +41,10 @@ export async function verifyUser(
   }
 
   const cached = readCachedUser(token);
-  if (cached) return { user: cached, error: null };
+  if (cached) {
+    try { await assertLiveAuthSession(supabaseAdmin, cached.id, token); await assertLiveMemberSession(supabaseAdmin, cached); return { user: cached, error: null }; }
+    catch (error) { tokenUserCache.delete(token); return { user: null, error: error as Error }; }
+  }
 
   try {
     const auth = supabaseAdmin.auth.getUser(token);
@@ -51,6 +56,8 @@ export async function verifyUser(
     ]);
     const { data: { user }, error } = timed;
     if (user && !error) {
+      await assertLiveAuthSession(supabaseAdmin, user.id, token);
+      await assertLiveMemberSession(supabaseAdmin, user);
       writeCachedUser(token, user);
       return { user, error: null };
     }

@@ -57,3 +57,17 @@ export function isSubscriptionAccessActive(
   if (!sub.expires_at) return true;
   return !isSubscriptionExpired(sub, now);
 }
+
+/** Mirrors the subscription portion of platform_module_access_state. */
+export function hasManagerSubscriptionAccess(
+  sub: { plan?: string | null; status?: string | null; expires_at?: string | null } | null | undefined,
+  now = new Date()
+): boolean {
+  if (!sub) return false;
+  const plan = String(sub.plan || '').toLowerCase().replace(/[ _-]/g, '');
+  if (['vita', 'planovita', 'cortesia'].includes(plan)) {
+    return sub.status == null || sub.status === 'active';
+  }
+  return sub.status === 'active' && Boolean(parseSubscriptionExpiryYmd(sub.expires_at)) &&
+    !isSubscriptionExpired(sub, now);
+}

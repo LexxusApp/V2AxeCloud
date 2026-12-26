@@ -1,6 +1,7 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { randomBytes } from "node:crypto";
 import dotenv from "dotenv";
+import { hasInternationalPrefix, memberPhoneIdentity } from '../../lib/memberPhone.js';
 
 import { applyDiscreteRouteCors } from "./corsOrigins.js";
 import {
@@ -16,6 +17,7 @@ import {
 } from "../../lib/filhoMatricula.js";
 import { safeErrorMessage } from "./safeError.js";
 import { createAuditLog } from "./createAuditLog.js";
+import { findMemberByAccessPassword, validMemberPassword } from './memberAccessPassword.js';
 
 dotenv.config();
 
@@ -29,7 +31,13 @@ function getServerEnv(...keys: string[]) {
   return undefined;
 }
 
-const SUPABASE_URL = getServerEnv("VITE_SUPABASE_URL", "SUPABASE_URL", "NEXT_PUBLIC_SUPABASE_URL");
+const SUPABASE_URL = getServerEnv(
+  "INTERNAL_SUPABASE_URL",
+  "SUPABASE_INTERNAL_URL",
+  "SUPABASE_URL",
+  "VITE_SUPABASE_URL",
+  "NEXT_PUBLIC_SUPABASE_URL"
+);
 const SUPABASE_SERVICE_ROLE_KEY = getServerEnv(
   "SUPABASE_SERVICE_ROLE_KEY",
   "SUPABASE_SERVICE_KEY"
@@ -47,8 +55,7 @@ const supabaseAdmin: SupabaseClient | null =
       })
     : null;
 
-const FILHO_LOGIN_DENIED = "Registro ou CPF incorretos.";
-const CPF_PREFIX_LEN = 6;
+const FILHO_LOGIN_DENIED = "Identificação ou senha incorretas.";
 const LEGACY_ID_PREFIX_LEN = 12;
 
 function sendJson(res: any, status: number, body: Record<string, unknown>) {
@@ -216,10 +223,18 @@ async function findChildSmart(
       `telefone.ilike.%${mid4}-${last4}%`,
     ].join(",");
 
-    const { data, error } = await sb
+    let { data, error } = await sb
       .from("filhos_de_santo")
       .select("id, cpf, user_id, nome, whatsapp_phone, telefone, tenant_id, lider_id")
       .or(orFilters);
+    // Older schemas have only whatsapp_phone; keep their existing CPF login working.
+    if (error && /telefone/i.test(error.message || '') && (error.code === '42703' || error.code === 'PGRST204')) {
+      const fallback = await sb.from('filhos_de_santo')
+        .select('id, cpf, user_id, nome, whatsapp_phone, tenant_id, lider_id')
+        .or(orFilters.split(',').filter(filter => filter.startsWith('whatsapp_phone.')).join(','));
+      data = fallback.data as typeof data;
+      error = fallback.error;
+    }
     if (error) throw error;
 
     const matchingCpf = (data || []).filter((c) => {
@@ -228,13 +243,17 @@ async function findChildSmart(
     });
 
     // Se houver mais de um que bate com os 8 dígitos finais + CPF, desambigua pelo número completo com DDD
+    const internationalIdentity = memberPhoneIdentity(raw);
+    const foreignPhone = hasInternationalPrefix(raw) && !internationalIdentity?.startsWith('55');
     const exactMatch = matchingCpf.filter((c) => {
-      const p1 = String(c.whatsapp_phone || "").replace(/\D/g, "").replace(/^55/, "").replace(/^0+/, "");
-      const p2 = String(c.telefone || "").replace(/\D/g, "").replace(/^55/, "").replace(/^0+/, "");
+      if (foreignPhone) return Boolean(internationalIdentity) && [c.whatsapp_phone, c.telefone]
+        .some(phone => memberPhoneIdentity(phone) === internationalIdentity);
+      const p1 = String(c.whatsapp_phone || "").replace(/\D/g, "").replace(/^0+/, "").replace(/^55(?=\d{10,11}$)/, "");
+      const p2 = String(c.telefone || "").replace(/\D/g, "").replace(/^0+/, "").replace(/^55(?=\d{10,11}$)/, "");
       return p1 === cleanDigits || p2 === cleanDigits || p1.endsWith(cleanDigits) || p2.endsWith(cleanDigits);
     });
 
-    const chosen = exactMatch.length === 1 ? exactMatch[0] : (matchingCpf.length === 1 ? matchingCpf[0] : null);
+    const chosen = exactMatch.length === 1 ? exactMatch[0] : (!foreignPhone && matchingCpf.length === 1 ? matchingCpf[0] : null);
 
     if (chosen) return { child: chosen, ambiguous: false, method: 'phone' };
     if (matchingCpf.length > 1) return { child: null, ambiguous: true, method: 'phone' };
@@ -257,6 +276,16 @@ function legacyFilhoEmails(child: { id: string }, childIdShort: string): string[
   ];
 }
 
+export async function resolveFilhoCredentials(sb: SupabaseClient, identifier: string, password: string) {
+  if (/^\d{6}$/.test(password)) {
+    const result = await findChildSmart(sb, identifier, password);
+    if (result.child && await (await import('./memberSelfPassword.js')).isLegacyMemberLoginDisabled(sb, result.child.id))
+      return { ...result, child: null };
+    return result;
+  }
+  return { child: await findMemberByAccessPassword(sb, identifier, password), ambiguous: false, method: 'personal_password' };
+}
+
 async function findAuthUserByEmail(sb: SupabaseClient, email: string): Promise<any | null> {
   const target = email.toLowerCase();
   let page = 1;
@@ -272,24 +301,29 @@ async function findAuthUserByEmail(sb: SupabaseClient, email: string): Promise<a
 }
 
 async function isZeladorAuthUser(sb: SupabaseClient, user: any): Promise<boolean> {
-  if (!user || !user.id) return false;
-  const role = user.user_metadata?.role;
-  if (role === "admin" || role === "lider" || role === "zelador") return true;
+  if (!user?.id) return false;
+  if (['admin','lider','leader','zelador'].includes(String(user.user_metadata?.role || '').toLowerCase())) return true;
+  const {data: lider,error}=await sb.from('perfil_lider').select('id,role,nome_terreiro,is_admin_global').eq('id',user.id).maybeSingle();
+  if(error) throw error;
+  return Boolean(lider?.is_admin_global || (lider?.nome_terreiro && lider.nome_terreiro !== 'Meu Terreiro'));
+}
 
-  try {
-    const { data: lider } = await sb
-      .from("perfil_lider")
-      .select("id, role, nome_terreiro")
-      .eq("id", user.id)
-      .maybeSingle();
+export async function assertMemberAuthCandidate(sb: SupabaseClient, childId:string, user:any):Promise<void> {
+  if(!user?.id || await isZeladorAuthUser(sb,user)) throw Error('Conta de acesso incompatível com o cadastro de membro.');
+  const {data,error}=await sb.from('filhos_de_santo').select('id').eq('user_id',user.id);
+  if(error) throw error;
+  if((data||[]).some(row=>row.id!==childId)) throw Error('Conta vinculada a outro cadastro.');
+}
 
-    if (lider && lider.nome_terreiro && lider.nome_terreiro !== "Meu Terreiro") {
-      return true;
-    }
-  } catch {
-    /* best-effort */
-  }
-  return false;
+/** Never replace an existing link or issue a session after an unconfirmed write. */
+export async function confirmMemberAuthBinding(sb:SupabaseClient, child:{id:string;user_id?:string|null}, userId:string):Promise<void> {
+  if(!child.id||!userId||(child.user_id && child.user_id!==userId)) throw Error('Vínculo do membro incompatível.');
+  const query=child.user_id
+    ? sb.from('filhos_de_santo').select('id,user_id').eq('id',child.id).eq('user_id',userId)
+    : sb.from('filhos_de_santo').update({user_id:userId}).eq('id',child.id).is('user_id',null).select('id,user_id');
+  const {data,error}=await query.maybeSingle();
+  if(error)throw error;
+  if(!data||data.id!==child.id||data.user_id!==userId)throw Error('Não foi possível confirmar o vínculo de acesso do membro.');
 }
 
 async function resolveFilhoAuthUser(
@@ -297,28 +331,18 @@ async function resolveFilhoAuthUser(
   child: { id: string; user_id?: string | null; nome?: string | null },
   childIdShort: string
 ): Promise<any | null> {
-  const emails = legacyFilhoEmails(child, childIdShort);
-
-  if (child.user_id) {
-    const { data: userData } = await sb.auth.admin.getUserById(child.user_id);
-    if (userData?.user) {
-      if (await isZeladorAuthUser(sb, userData.user)) {
-        console.warn(`[AUTH] child.user_id (${child.user_id}) pertence a um Zelador/Admin. Ignorando para não sobrescrever o líder.`);
-      } else {
-        return userData.user;
-      }
-    }
+  if(child.user_id){
+    const {data,error}=await sb.auth.admin.getUserById(child.user_id);
+    if(error)throw error;
+    if(!data?.user || data.user.id!==child.user_id)throw Error('Conta vinculada indisponível.');
+    await assertMemberAuthCandidate(sb,child.id,data.user);
+    return data.user;
   }
-
-  for (const email of emails) {
-    const byEmail = await findAuthUserByEmail(sb, email);
-    if (byEmail) {
-      if (await isZeladorAuthUser(sb, byEmail)) {
-        console.warn(`[AUTH] email (${email}) pertence a um Zelador/Admin. Ignorando para não sobrescrever.`);
-        continue;
-      }
-      return byEmail;
-    }
+  for(const email of legacyFilhoEmails(child,childIdShort)){
+    const candidate=await findAuthUserByEmail(sb,email);
+    if(!candidate)continue;
+    await assertMemberAuthCandidate(sb,child.id,candidate);
+    return candidate;
   }
   return null;
 }
@@ -384,15 +408,18 @@ export async function handleFilhoLoginRoute(req: any, res: any) {
   let childIdRaw = "";
   try {
     const body = typeof req.body === "string" ? JSON.parse(req.body || "{}") : (req.body || {});
-    let { childId, cpfPrefix, identifier } = body as { childId?: string; cpfPrefix?: string; identifier?: string };
+    let { childId, cpfPrefix, identifier, password } = body as { childId?: string; cpfPrefix?: string; identifier?: string; password?: string };
 
     const loginIdStr = String(identifier || childId || "").trim();
     childIdRaw = loginIdStr.toLowerCase().replace(/[^a-z0-9@._-]/g, "");
-    cpfPrefix = String(cpfPrefix || "").replace(/\D/g, "");
+    // Old clients keep sending cpfPrefix. A six-digit password retains that login path.
+    const suppliedPassword = typeof password === 'string' ? password : String(cpfPrefix || '').replace(/\D/g, '');
+    const legacyCpfLogin = /^\d{6}$/.test(suppliedPassword);
+    cpfPrefix = legacyCpfLogin ? suppliedPassword : '';
 
-    if (!loginIdStr || cpfPrefix.length !== CPF_PREFIX_LEN) {
+    if (!loginIdStr || (!legacyCpfLogin && !validMemberPassword(suppliedPassword))) {
       return sendJson(res, 400, {
-        error: `Informe seu E-mail, WhatsApp ou Registro, e os ${CPF_PREFIX_LEN} primeiros dígitos do CPF.`,
+        error: 'Informe seu E-mail, WhatsApp ou Registro e sua senha.',
       });
     }
 
@@ -412,7 +439,7 @@ export async function handleFilhoLoginRoute(req: any, res: any) {
       });
     }
 
-    const { child, ambiguous, method } = await findChildSmart(supabaseAdmin, loginIdStr, cpfPrefix);
+    const { child, ambiguous, method } = await resolveFilhoCredentials(supabaseAdmin, loginIdStr, suppliedPassword);
     if (ambiguous) {
       recordFilhoLoginFailure(childIdRaw, req);
       return sendJson(res, 401, { error: FILHO_LOGIN_DENIED });
@@ -422,12 +449,12 @@ export async function handleFilhoLoginRoute(req: any, res: any) {
       return sendJson(res, 401, { error: FILHO_LOGIN_DENIED });
     }
 
-    if (!child.cpf) {
-      return sendJson(res, 400, { error: "Este filho de santo não possui CPF cadastrado." });
+    if (legacyCpfLogin && !child.cpf) {
+      return sendJson(res, 400, { error: "Identificação ou senha incorretas." });
     }
 
     const cleanCpf = String(child.cpf).replace(/\D/g, "");
-    if (!cleanCpf.startsWith(cpfPrefix)) {
+    if (legacyCpfLogin && !cleanCpf.startsWith(cpfPrefix)) {
       recordFilhoLoginFailure(childIdRaw, req);
       return sendJson(res, 401, { error: FILHO_LOGIN_DENIED });
     }
@@ -439,6 +466,7 @@ export async function handleFilhoLoginRoute(req: any, res: any) {
     const authUser = await resolveFilhoAuthUser(supabaseAdmin, child, childIdRaw);
 
     if (authUser && !(await isZeladorAuthUser(supabaseAdmin, authUser))) {
+      await confirmMemberAuthBinding(supabaseAdmin, child, authUser.id);
       const updateFields: any = {
         password: generatedPassword,
         email_confirm: true,
@@ -451,10 +479,6 @@ export async function handleFilhoLoginRoute(req: any, res: any) {
 
       const { error: updateError } = await supabaseAdmin.auth.admin.updateUserById(authUser.id, updateFields);
       if (updateError) throw updateError;
-
-      if (child.user_id !== authUser.id) {
-        await supabaseAdmin.from("filhos_de_santo").update({ user_id: authUser.id }).eq("id", child.id);
-      }
 
       await cleanupShadowFilhoPerfilLider(supabaseAdmin, authUser.id);
 
@@ -475,6 +499,7 @@ export async function handleFilhoLoginRoute(req: any, res: any) {
       if (msg.includes("already")) {
         const recovered = await resolveFilhoAuthUser(supabaseAdmin, child, childIdRaw);
         if (recovered && !(await isZeladorAuthUser(supabaseAdmin, recovered))) {
+          await confirmMemberAuthBinding(supabaseAdmin, child, recovered.id);
           const { error: retryUpdateError } = await supabaseAdmin.auth.admin.updateUserById(recovered.id, {
             password: generatedPassword,
             email: fakeEmail,
@@ -482,7 +507,6 @@ export async function handleFilhoLoginRoute(req: any, res: any) {
             user_metadata: { nome: child.nome, role: "filho" },
           });
           if (retryUpdateError) throw retryUpdateError;
-          await supabaseAdmin.from("filhos_de_santo").update({ user_id: recovered.id }).eq("id", child.id);
           await cleanupShadowFilhoPerfilLider(supabaseAdmin, recovered.id);
           const session = await issueFilhoSession(fakeEmail, generatedPassword);
           await auditFilhoLoginSuccess(req, { ...child, user_id: recovered.id });
@@ -492,7 +516,7 @@ export async function handleFilhoLoginRoute(req: any, res: any) {
       throw createError;
     }
 
-    await supabaseAdmin.from("filhos_de_santo").update({ user_id: newUser.user.id }).eq("id", child.id);
+    await confirmMemberAuthBinding(supabaseAdmin, child, newUser.user.id);
 
     await cleanupShadowFilhoPerfilLider(supabaseAdmin, newUser.user.id);
 

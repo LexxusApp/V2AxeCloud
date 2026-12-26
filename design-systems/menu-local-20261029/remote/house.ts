@@ -41,10 +41,9 @@ registerWriter('giras',async(next:DemoGira[],before:DemoGira[])=>{
     const details=(g:DemoGira)=>[g.title,g.date,g.time,g.type,g.place,g.instructions,g.status,g.capacity||0,!!g.reminder];
     if(!old||!equal(details(row),details(old))){
     const raw=(readValue<any[]>('eventRows')||[]).find(item=>item.id===row.id)||{};
-    const result=await request(`/api/events${old?`/${encodeURIComponent(row.id)}`:''}`,old?'PATCH':'POST',{...raw,titulo:row.title,data:row.date,hora:row.time,tipo:row.type,descricao:`Local: ${row.place}\n${row.instructions}`,status_confirmacao:'Confirmado',vagas_maximas:row.capacity||null,wa_reminder_interval_days:row.reminder?(raw.wa_reminder_interval_days||3):null});
+    const result=await request(scoped(`/api/events${old?`/${encodeURIComponent(row.id)}`:''}`),old?'PATCH':'POST',{...raw,tenant_id:tenantId,titulo:row.title,data:row.date,hora:row.time,tipo:row.type,descricao:`Local: ${row.place}\n${row.instructions}`,status_confirmacao:'Confirmado',vagas_maximas:row.capacity||null,wa_reminder_interval_days:row.reminder?(raw.wa_reminder_interval_days||3):null});
     if(!result.success||!result.data?.id)throw new Error('O servidor não confirmou a gravação da gira.');
     row.id=String(result.data.id);
-    if(!old){void request('/api/events/' + encodeURIComponent(row.id) + '/notify-whatsapp','POST').catch(err=>{console.warn('[giras] Envio automático do aviso na criação falhou:',err);});}
     if(!old||!!row.reminder!==!!old.reminder){const schedule:any=await checked(supabase.rpc('piloto_agendar_lembrete_gira',{p_tenant:tenantId,p_event:row.id,p_ativo:!!row.reminder&&row.status!=='done'}));if(schedule.event_id!==row.id)throw Error('O servidor não confirmou o agendamento do lembrete.');}
     }
     if((row.status==='done')!==(old?.status==='done')){const result:any=await checked(supabase.rpc('piloto_situacao_gira',{p_tenant:tenantId,p_event:row.id,p_encerrada:row.status==='done',p_antes:old?.status==='done'}));if(result.event_id!==row.id)throw Error('A situação da gira não foi confirmada.');}
@@ -67,7 +66,7 @@ registerWriter('obligations',async(next:HouseObligation[],before:HouseObligation
     if(old)await checked(supabase.from('calendario_axe').update(payload).eq('tenant_id',tenantId).eq('id',row.id).select('id').single());
     else await checked(supabase.from('calendario_axe').insert({...payload,id:row.id,tenant_id:tenantId,lider_id:tenantId,...(row.created?{created_at:row.created}:{})}).select('id').single());
     if(row.attachment&&row.attachment!==old?.attachment)operation?.file(row.id,{phase:'done',progress:1});
-    if(row.reminder&&(!old||!old.reminder))await request('/api/push-direct','POST',{childId:row.memberId,title:'Novo compromisso da casa',body:`${row.title} · ${row.date}`,url:'/dashboard#obrigacoes'});
+    if(row.reminder&&(!old||!old.reminder))await request('/api/push-direct','POST',{tenantId,obligationId:row.id});
   }await refreshResource('obligations');
 });
 registerLoader('attendance',async()=>{

@@ -13,8 +13,8 @@ export const FOUNDER_PROGRAM = {
   pilotCity: 'Grande São Paulo',
   pilotRegionNote:
     'Começamos pelo eixo Grande São Paulo e região metropolitana. Casas de outras cidades também podem se inscrever — entraremos em contato conforme abrirmos novas vagas.',
-  waComercial: 'https://wa.me/5511920033501',
-  waComercialLabel: 'Falar no WhatsApp',
+  waComercial: 'https://axecloud.com.br/?contato=1',
+  waComercialLabel: 'Fale conosco',
 } as const;
 
 export const FOUNDER_BENEFITS = [

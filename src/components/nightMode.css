@@ -1,0 +1,737 @@
+.prototype .topbar {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) auto minmax(0,1fr);
+  gap: 16px;
+}
+.prototype .topbar-actions {
+  justify-self: end;
+  margin-left: 0;
+}
+.night-center {
+  justify-self: center;
+  min-width: 0;
+}
+.night-indicator {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 46px;
+  padding: 7px 13px;
+  border: 1px solid #d5dfd8;
+  border-radius: 12px;
+  background: #f4f8f4;
+  color: #264c37;
+  text-align: left;
+  cursor: pointer;
+  transition: background .2s ease,border-color .2s ease;
+}
+.night-indicator:hover {
+  background: #e7efe8;
+  border-color: #a6bdae;
+}
+.night-indicator>span:nth-child(2) {
+  display: grid;
+  gap: 1px;
+}
+.night-indicator strong {
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1.45;
+  white-space: nowrap;
+}
+.night-indicator small {
+  font-size: 10px;
+  color: #536a5a;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+.night-indicator-icon {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.is-night .night-indicator {
+  background: #15372f;
+  border-color: #15372f;
+  color: #ffedb3;
+}
+.is-night .night-indicator small {
+  color: #d9dfc9;
+}
+.is-night .night-indicator:hover {
+  background: #214b40;
+}
+.night-count {
+  padding: 3px 5px;
+  min-width: 21px;
+  border-radius: 6px;
+  font-size: 10px;
+  font-weight: 700;
+  text-align: center;
+  background: #e8bc4c;
+  color: #183b2d;
+  font-variant-numeric: tabular-nums;
+}
+.night-indicator:focus-visible,.night-dialog button:focus-visible {
+  outline: 3px solid #bd8f27;
+  outline-offset: 3px;
+}
+.night-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 400;
+  background: #10231db8;
+  animation: night-overlay-in .22s ease-out;
+}
+.night-dialog {
+  position: fixed;
+  z-index: 401;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%,-50%);
+  width: min(480px,calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  outline: none;
+  animation: night-enter .32s cubic-bezier(.16,1,.3,1);
+}
+.night-close {
+  position: absolute;
+  top: 13px;
+  right: 13px;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border: 0;
+  border-radius: 10px;
+  background: #ffffff18;
+  color: #f9eed0;
+  cursor: pointer;
+}
+.night-close:hover {
+  background: #ffffff30;
+}
+.night-dialog-copy {
+  text-align: center;
+}
+.night-dialog h2 {
+  font: 650 26px/1.25 Inter,sans-serif;
+  letter-spacing: -.025em;
+  text-wrap: balance;
+  margin: 0;
+}
+.night-dialog p {
+  font: 400 14px/1.8 Inter,sans-serif;
+  letter-spacing: 0;
+}
+.night-dialog-copy>p:first-of-type {
+  margin: 15px 0 0;
+}
+.night-dialog .night-access {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  text-align: left;
+  margin: 20px 0 0;
+  border-top: 1px solid #dce6d9;
+  border-bottom: 1px solid #dce6d9;
+}
+.night-access svg {
+  flex-shrink: 0;
+  margin-top: 3px;
+}
+.night-dialog-actions {
+  display: grid;
+  gap: 8px;
+}
+.night-dialog-actions button {
+  min-height: 46px;
+  border: 0;
+  border-radius: 9px;
+  font: 600 13px/1.5 Inter,sans-serif;
+  cursor: pointer;
+}
+.night-view-queue {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background: transparent;
+}
+.night-queue {
+  padding: 30px;
+}
+.night-queue .night-close {
+  background: #e2ecdd;
+  color: #183d2e;
+}
+.night-queue h2 {
+  margin-top: 20px;
+  text-align: left;
+}
+.night-back {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 32px;
+  border: 0;
+  background: transparent;
+  color: #45634e;
+  font-size: 12px;
+  cursor: pointer;
+}
+.night-queue ol {
+  margin: 24px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.night-queue li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 15px 0;
+  border-bottom: 1px solid #e0e8dd;
+}
+.night-item-icon {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 38px;
+  background: #edf2e9;
+  color: #54704e;
+  border-radius: 8px;
+  flex-shrink: 0;
+}
+.night-queue li>span:nth-child(2) {
+  display: grid;
+  gap: 3px;
+  flex: 1;
+}
+.night-queue li strong {
+  font-size: 13px;
+  font-weight: 600;
+}
+.night-queue li small {
+  font-size: 11px;
+  color: #58705e;
+}
+.night-queue time {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: #4e6855;
+}
+.night-queue-empty {
+  padding: 35px 0;
+  text-align: center;
+  color: #657b59;
+}
+.night-queue-empty button {
+  min-height: 44px;
+  padding: 8px 16px;
+  border: 1px solid #bfd0b7;
+  border-radius: 9px;
+  background: #f3f6ed;
+  color: #284f38;
+}
+.night-dialog::selection,.night-dialog *::selection {
+  background: #ead394;
+  color: #183d2e;
+}
+@keyframes night-twinkle {
+  0%,100% {
+    opacity: .3;
+  }
+  50% {
+    opacity: .95;
+  }
+}
+@keyframes night-enter {
+  from {
+    opacity: 0;
+    transform: translate(-50%,calc(-50% + 18px)) scale(.96);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%,-50%) scale(1);
+  }
+}
+@keyframes night-overlay-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@media (max-width:920px) {
+  .prototype .topbar {
+    gap: 8px;
+    grid-template-columns: minmax(0,1fr) auto minmax(0,1fr);
+  }
+  .prototype .topbar-context {
+    gap: 4px;
+  }
+  .prototype .topbar-actions {
+    margin-left: 0;
+    gap: 2px;
+  }
+  .night-indicator {
+    padding: 6px 9px;
+    gap: 6px;
+    min-height: 44px;
+  }
+  .night-indicator strong {
+    font-size: 10px;
+  }
+  .night-indicator small {
+    font-size: 9px;
+  }
+  .night-count {
+    display: none;
+  }
+  .prototype .topbar .mobile-brand {
+    display: none;
+  }
+}
+@media (max-width:390px) {
+  .prototype .topbar {
+    padding-inline: 10px;
+    gap: 4px;
+  }
+  .night-indicator {
+    padding-inline: 7px;
+  }
+  .night-queue {
+    padding: 25px 22px;
+  }
+}
+@media (prefers-reduced-motion:reduce) {
+  .night-center *,.night-overlay,.night-dialog,.night-dialog * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+@media (max-width:359px) {
+  .prototype .topbar {
+    grid-template-columns: auto minmax(0,1fr) auto;
+  }
+  .night-indicator {
+    padding-inline: 6px;
+  }
+  .night-indicator strong {
+    font-size: 9px;
+  }
+  .night-indicator small {
+    font-size: 9px;
+  }
+}
+/* A miniature sky replaces the outline icon in the fixed schedule indicator. */
+.night-indicator-icon {
+  width: 34px;
+  height: 30px;
+  border-radius: 9px;
+  overflow: hidden;
+  background: linear-gradient(160deg,#277a9e,#a5d6df);
+  box-shadow: inset 0 0 0 1px #133b3a12;
+}
+.night-indicator-icon>span {
+  position: absolute;
+  width: 13px;
+  height: 13px;
+  top: 5px;
+  right: 6px;
+  border-radius: 50%;
+  background: #ffe8a0;
+  box-shadow: 0 0 9px #ffd87c9c;
+}
+.night-indicator-icon>i {
+  position: absolute;
+  left: 3px;
+  bottom: 5px;
+  width: 21px;
+  height: 5px;
+  border-radius: 8px;
+  background: #e9f5f5;
+  box-shadow: 6px -3px 0 -1px #e9f5f5;
+}
+.is-night .night-indicator-icon {
+  background: linear-gradient(155deg,#10243b,#32536b);
+  animation: none;
+}
+.is-night .night-indicator-icon>span {
+  background: #f9eecf;
+  box-shadow: 0 0 7px #fff2cd55;
+}
+.is-night .night-indicator-icon>span:after {
+  content: '';
+  position: absolute;
+  inset: -2px -4px 4px 4px;
+  border-radius: 50%;
+  background: #203b53;
+}
+.is-night .night-indicator-icon>i {
+  left: 6px;
+  top: 8px;
+  bottom: auto;
+  width: 2px;
+  height: 2px;
+  background: #fff4cc;
+  box-shadow: 2px 12px 0 #b2ced7,15px 14px 0 #f2dc9c;
+  animation: night-twinkle 4s ease-in-out infinite;
+}
+/* Full-bleed illustrated sky, using SmoothUI's Gravity Stars at night. */
+.night-dialog {
+  background: #112e28;
+  color: #f7f2df;
+  border: 1px solid #ffffff18;
+  border-radius: 22px;
+  box-shadow: 0 32px 100px #04161166;
+}
+.night-close,.is-day .night-close {
+  z-index: 5;
+  width: 36px;
+  height: 36px;
+  border: 1px solid #ffffff26;
+  border-radius: 50%;
+  background: #102e2940;
+  color: #fff9e8;
+  backdrop-filter: blur(8px);
+}
+.night-close:hover,.is-day .night-close:hover {
+  background: #102e2970;
+}
+.night-sky {
+  position: relative;
+  isolation: isolate;
+  height: 226px;
+  overflow: hidden;
+  background: radial-gradient(ellipse at 50% 28%,#29445b 0,transparent 65%),linear-gradient(180deg,#07192c,#1c3749 78%,#18392f);
+  color: #f9efd6;
+}
+.is-day .night-sky {
+  background: radial-gradient(ellipse at 50% 33%,#a8dadd44,transparent 55%),linear-gradient(180deg,#276989 0%,#77b5c1 65%,#bbd9c6 100%);
+}
+.night-sky-eyebrow {
+  position: absolute;
+  z-index: 2;
+  top: 28px;
+  left: 52px;
+  right: 52px;
+  text-align: center;
+  font: 500 10px/1.4 Inter,sans-serif;
+  letter-spacing: .14em;
+  text-transform: uppercase;
+  color: #e8f3ecdb;
+}
+.night-orbit {
+  position: absolute;
+  inset: 59px 0 auto;
+  height: 82px;
+  animation: night-rise 1.25s cubic-bezier(.16,1,.3,1) both;
+}
+.night-celestial {
+  position: relative;
+  display: grid;
+  place-items: center;
+  margin: auto;
+  width: 76px;
+  height: 76px;
+  animation: night-drift 8s ease-in-out infinite;
+}
+.night-orb {
+  position: relative;
+  width: 66px;
+  height: 66px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 32% 28%,#fffbdd 0,#ffe8a0 57%,#efbc64 100%);
+  box-shadow: 0 0 0 12px #ffe5a511,0 0 0 26px #ffe5a508,0 0 45px 13px #f8dfa442;
+}
+.is-night .night-orb {
+  width: 62px;
+  height: 62px;
+  background: radial-gradient(circle at 28% 24%,#fff9e5,#dedac8 68%,#b6c2bd);
+  box-shadow: inset -7px -4px 11px #7c9c9b40,0 0 28px #f6e9c420,0 0 0 13px #e4eddb05;
+}
+.night-orb i {
+  display: none;
+}
+.is-night .night-orb i {
+  display: block;
+  position: absolute;
+  border-radius: 50%;
+  background: #8caaa02b;
+  box-shadow: inset 2px 1px 3px #607d7926;
+}
+.night-orb i:nth-child(1) {
+  width: 13px;
+  height: 13px;
+  left: 13px;
+  top: 13px;
+}
+.night-orb i:nth-child(2) {
+  width: 8px;
+  height: 8px;
+  right: 12px;
+  bottom: 15px;
+}
+.night-orb i:nth-child(3) {
+  width: 5px;
+  height: 5px;
+  left: 17px;
+  bottom: 15px;
+}
+.night-cloud {
+  position: absolute;
+  z-index: 2;
+  width: 109px;
+  height: 18px;
+  border-radius: 100px;
+  background: #f4ffffbe;
+  filter: blur(.5px);
+  animation: night-cloud-drift 18s ease-in-out infinite alternate;
+}
+.night-cloud:before,.night-cloud:after {
+  content: '';
+  position: absolute;
+  border-radius: 50%;
+  background: inherit;
+  bottom: 3px;
+  width: 40px;
+  height: 31px;
+  left: 18px;
+}
+.night-cloud:after {
+  left: 48px;
+  width: 43px;
+  height: 24px;
+  bottom: 2px;
+}
+.night-cloud-far {
+  left: 12%;
+  top: 115px;
+  opacity: .65;
+  transform: scale(.65);
+  animation-duration: 23s;
+  animation-direction: alternate-reverse;
+}
+.night-cloud-near {
+  right: 9%;
+  top: 143px;
+  opacity: .82;
+}
+.is-night .night-cloud {
+  background: #acc9d620;
+  opacity: .3;
+  filter: blur(2px);
+}
+.night-landscape {
+  position: absolute;
+  width: 100%;
+  height: 91px;
+  bottom: 0;
+  left: 0;
+  z-index: 2;
+}
+.night-hill-far {
+  fill: #2a615a;
+}
+.night-hill-near {
+  fill: #112e28;
+}
+.is-night .night-hill-far {
+  fill: #163c3b;
+}
+.night-hours {
+  position: absolute;
+  z-index: 3;
+  bottom: 15px;
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  font: 500 11px/1.5 Inter,sans-serif;
+  color: #dee9d5;
+  font-variant-numeric: tabular-nums;
+}
+.night-hours>span {
+  opacity: .5;
+}
+.night-gravity-stars {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+}
+.night-starfield {
+  position: absolute;
+  inset: 0;
+}
+.night-gravity-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.night-gravity-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.night-gravity-fallback {
+  opacity: .6;
+}
+.night-gravity-content {
+  position: relative;
+  z-index: 1;
+  height: 100%;
+}
+.night-dialog-copy {
+  padding: 19px 30px 23px;
+}
+.night-dialog h2 {
+  font-size: 26px;
+  font-weight: 600;
+  color: #fcf5de;
+}
+.night-dialog p {
+  color: #c0d0c5;
+  font-size: 13px;
+  line-height: 1.8;
+}
+.night-dialog-copy>p:first-of-type {
+  margin-top: 13px;
+}
+.night-dialog .night-access {
+  margin-top: 18px;
+  padding: 14px 0;
+  color: #cddac9;
+  border-color: #d7e8cc20;
+  font-size: 11px;
+}
+.night-access svg {
+  color: #e3c778;
+}
+.night-dialog .night-rule {
+  font-size: 10px;
+  color: #9db3a6;
+  margin: 12px 0 19px;
+}
+.night-understood {
+  background: #e8c66d;
+  color: #163b2b;
+}
+.night-understood:hover {
+  background: #f1d285;
+}
+.night-view-queue {
+  color: #d5e3d6;
+}
+.night-view-queue:hover {
+  background: #ffffff09;
+}
+.night-dialog.is-queue {
+  background: #fcfdf9;
+  color: #183d2e;
+}
+.night-queue h2 {
+  color: #183d2e;
+}
+.night-queue p {
+  color: #486456;
+}
+.night-dialog.is-queue .night-close {
+  border-color: transparent;
+  background: #e2ecdd;
+  color: #183d2e;
+}
+@keyframes night-rise {
+  from {
+    opacity: 0;
+    transform: translate(24px,36px) rotate(16deg);
+  }
+  to {
+    opacity: 1;
+    transform: translate(0,0) rotate(0);
+  }
+}
+@keyframes night-drift {
+  0%,100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-5px);
+  }
+}
+@keyframes night-cloud-drift {
+  from {
+    translate: -9px 0;
+  }
+  to {
+    translate: 15px 0;
+  }
+}
+@media (max-width:920px) {
+  .night-indicator-icon {
+    width: 30px;
+    height: 29px;
+  }
+}
+@media (max-width:390px) {
+  .night-indicator-icon {
+    width: 26px;
+    height: 27px;
+  }
+  .night-sky {
+    height: 209px;
+  }
+  .night-sky-eyebrow {
+    font-size: 9px;
+    letter-spacing: .1em;
+    top: 25px;
+  }
+  .night-orbit {
+    top: 52px;
+  }
+  .night-dialog-copy {
+    padding: 15px 23px 20px;
+  }
+  .night-dialog h2 {
+    font-size: 23px;
+  }
+  .night-dialog p {
+    font-size: 12px;
+  }
+  .night-dialog .night-access {
+    font-size: 10px;
+  }
+  .night-dialog .night-rule {
+    font-size: 10px;
+  }
+  .night-cloud-far {
+    left: 3%;
+    top: 107px;
+  }
+  .night-cloud-near {
+    right: 0;
+    top: 128px;
+  }
+}
+@media (max-width:359px) {
+  .night-indicator-icon {
+    display: none;
+  }
+  .night-dialog-copy {
+    padding-inline: 20px;
+  }
+}
+@media (prefers-reduced-motion:reduce) {
+  .night-center *,.night-overlay,.night-dialog,.night-dialog * {
+    animation: none !important;
+    transition: none !important;
+  }
+}

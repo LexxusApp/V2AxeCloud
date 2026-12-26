@@ -8,7 +8,7 @@ const ADMIN_CSP = [
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "font-src 'self' https://fonts.gstatic.com data:",
   "img-src 'self' data: blob: https:",
-  "connect-src 'self' https://axecloud.com.br https://admin.axecloud.com.br https://*.supabase.co wss://*.supabase.co https://cloudflareinsights.com",
+  "connect-src 'self' https://axecloud.com.br https://admin.axecloud.com.br https://supabase.axecloud.com.br wss://supabase.axecloud.com.br https://*.supabase.co wss://*.supabase.co https://cloudflareinsights.com",
   "frame-src 'none'",
   "object-src 'none'",
   "base-uri 'self'",
@@ -58,7 +58,10 @@ export default {
     if (url.pathname === '/api' || url.pathname.startsWith('/api/')) {
       const target = new URL(url.pathname + url.search, 'https://axecloud.com.br');
       const headers = new Headers(request.headers);
-      const upstream = await env.API.fetch(new Request(target, { method: request.method, headers, body: request.body, redirect: 'manual' }));
+      const upstreamRequest = new Request(target, { method: request.method, headers, body: request.body, redirect: 'manual' });
+      const upstream = env.API_ORIGIN === 'vps'
+        ? await fetch(upstreamRequest)
+        : await env.API.fetch(upstreamRequest);
 
       if (url.pathname === '/api/admin-console/mensalidades/tenants' && request.method === 'GET' && upstream.ok) {
         try {
@@ -67,7 +70,7 @@ export default {
 
           if (env.SUPABASE_SERVICE_ROLE_KEY) {
             const { monthStart, monthEnd } = getMonthRange();
-            const sbUrl = String(env.SUPABASE_URL || 'https://vlaojhfwhqmwudqsumpi.supabase.co').replace(/\/$/, '');
+            const sbUrl = String(env.SUPABASE_URL || 'https://supabase.axecloud.com.br').replace(/\/$/, '');
             const authHeaders = {
               apikey: env.SUPABASE_SERVICE_ROLE_KEY,
               Authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`,
@@ -134,23 +137,8 @@ export default {
       return secure(upstream, url.pathname);
     }
 
-    if (
-      url.pathname === '/' &&
-      request.method === 'POST' &&
-      request.headers.get('Sec-Fetch-Mode') === 'navigate'
-    ) {
-      // Recover a top-level navigation without replaying its POST body.
-      return secure(new Response(null, {
-        status: 303,
-        headers: { Location: '/', 'Cache-Control': 'no-store' },
-      }), url.pathname);
-    }
-
     if (request.method !== 'GET' && request.method !== 'HEAD') {
-      return secure(new Response('Method Not Allowed', {
-        status: 405,
-        headers: { Allow: 'GET, HEAD' },
-      }), url.pathname);
+      return secure(new Response('Method Not Allowed', { status: 405 }), url.pathname);
     }
 
     if (ASSET_PATH_RE.test(url.pathname)) {

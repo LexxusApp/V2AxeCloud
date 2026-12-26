@@ -1,3 +1,4 @@
+import { radarWriteRateLimit } from './radarWriteRateLimit.js';
 import {resolveDelegatedModuleTenant} from './delegatedAccess.js';
 import { parseDiretorioSlugVariants } from "./diretorioSlug.js";
 import type { Express, Request, Response } from "express";
@@ -132,7 +133,7 @@ export function registerDirectoryProfilePublicationsRoutes(app: Express, deps: D
     }
   });
 
-  app.post("/api/v1/settings/directory-publicacoes", sensitiveActionRateLimit, async (req: Request, res: Response) => {
+  app.post("/api/v1/settings/directory-publicacoes", radarWriteRateLimit, async (req: Request, res: Response) => {
     const user = await requireAuthOrRespond(sb, req, res);
     if (!user) return;
     try {
@@ -161,7 +162,7 @@ export function registerDirectoryProfilePublicationsRoutes(app: Express, deps: D
     }
   });
 
-  app.patch("/api/v1/settings/directory-publicacoes/:id", sensitiveActionRateLimit, async (req: Request, res: Response) => {
+  app.patch("/api/v1/settings/directory-publicacoes/:id", radarWriteRateLimit, async (req: Request, res: Response) => {
     const user = await requireAuthOrRespond(sb, req, res);
     if (!user) return;
     try {
@@ -188,7 +189,7 @@ export function registerDirectoryProfilePublicationsRoutes(app: Express, deps: D
     }
   });
 
-  app.delete("/api/v1/settings/directory-publicacoes/:id", sensitiveActionRateLimit, async (req: Request, res: Response) => {
+  app.delete("/api/v1/settings/directory-publicacoes/:id", radarWriteRateLimit, async (req: Request, res: Response) => {
     const user = await requireAuthOrRespond(sb, req, res);
     if (!user) return;
     try {

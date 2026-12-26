@@ -49,6 +49,14 @@ export function childInclusionDateForMensalidade(child: {
   return candidates.reduce((a, b) => (a.getTime() > b.getTime() ? a : b));
 }
 
+/** New generation respects exemption and the day billing was reactivated. */
+export function childCanGenerateMonthly(child: {mensalidade_isento?: boolean; mensalidade_reativada_em?: string | null; data_entrada?: string | null; created_at?: string | null}, dueStr: string, diaVencimento = 10): boolean {
+  if (child.mensalidade_isento === true) return false;
+  const reactivated = String(child.mensalidade_reativada_em || '').slice(0, 10);
+  if (reactivated && dueStr.slice(0, 10) < reactivated) return false;
+  return childEligibleForDueMonth(child, dueStr, diaVencimento);
+}
+
 /** Filho deve ter mensalidade pendente com vencimento `dueStr`? */
 export function childEligibleForDueMonth(
   child: { data_entrada?: string | null; created_at?: string | null },

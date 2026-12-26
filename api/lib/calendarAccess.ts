@@ -5,12 +5,16 @@ import {grantAllows} from '../../lib/delegatedPolicy.js';
 import {isSubscriptionAccessActive} from './subscriptionAccess.js';
 import {isConsoleGlobalAdmin} from './consoleAdmin.js';
 
-export async function calendarManagementContext(sb:SupabaseClient,user:{id:string;email?:string|null}){
- const managementTenant=await resolveDelegatedModuleTenant(sb,user.id,'giras','gerenciar');
+export async function calendarManagementContext(sb:SupabaseClient,user:{id:string;email?:string|null},requestedTenantId?:string|null){
+ const requestedTenant=String(requestedTenantId||'').trim();
+ const resolvedRequestedTenant=requestedTenant?await resolveLeaderId(sb,requestedTenant):undefined;
+ let managementTenant:string;
+ try{managementTenant=await resolveDelegatedModuleTenant(sb,user.id,'giras','gerenciar',resolvedRequestedTenant);}
+ catch(error:any){if(error?.code==='42501')return {error:'Acesso negado',status:403} as const;throw error;}
  const {data:profile,error}=await sb.from('perfil_lider').select('id,tenant_id,is_blocked,deleted_at').eq('id',user.id).maybeSingle();
  if(error)throw error;
  if(profile?.is_blocked||profile?.deleted_at)return {error:'Acesso suspenso',status:403} as const;
- const tenantId=managementTenant!==user.id?managementTenant:String(profile?.tenant_id||user.id);
+ const tenantId=managementTenant!==user.id?managementTenant:String(resolvedRequestedTenant||profile?.tenant_id||user.id);
  const isGlobalAdmin=await isConsoleGlobalAdmin(sb,user);
  if(!isGlobalAdmin&&!await assertZeladorOrGlobalAdmin(sb,user,tenantId))return {error:'Acesso negado',status:403} as const;
  const owner=await resolveLeaderId(sb,tenantId);
@@ -37,8 +41,9 @@ export function parseWaReminderIntervalDays(raw: unknown): number | null {
 export async function userCanModifyCalendarEvent(
   supabaseAdmin: SupabaseClient,
   user: { id: string; email?: string | null },
-  eventId: string
-): Promise<{ allowed: boolean; notFound: boolean }> {
+  eventId: string,
+  requestedTenantId?: string | null
+): Promise<{ allowed: boolean; notFound: boolean; tenantId?:string; scopeIds?:string[] }> {
   const id = String(eventId || "").trim();
   if (!id) return { allowed: false, notFound: true };
 
@@ -51,17 +56,54 @@ export async function userCanModifyCalendarEvent(
   if (!event) return { allowed: false, notFound: true };
 
   const scopeIds = new Set<string>();
-  for (const raw of [event.tenant_id || event.lider_id]) {
+  for (const raw of [event.tenant_id,event.lider_id]) {
     const s = String(raw || "").trim();
     if (s) scopeIds.add(s);
   }
+  if(!scopeIds.size)return {allowed:false,notFound:false};
+  const canonicalIds=new Set(await Promise.all([...scopeIds].map(id=>resolveLeaderId(supabaseAdmin,id))));
+  if(canonicalIds.size!==1)return {allowed:false,notFound:false};
+  const canonicalTenant=[...canonicalIds][0];
+  if(requestedTenantId && await resolveLeaderId(supabaseAdmin,requestedTenantId)!==canonicalTenant)return {allowed:false,notFound:false};
+  const mutationScopeIds=[...new Set([...scopeIds,...canonicalIds])];
 
-  for (const tid of scopeIds) {
-    if (await assertZeladorOrGlobalAdmin(supabaseAdmin, user, tid)) {
-      const delegation=await readActiveDelegation(supabaseAdmin,user.id,tid);
-      if(delegation&&!grantAllows(delegation.permissoes,'giras','gerenciar'))continue;
-      return { allowed: true, notFound: false };
-    }
+  if (await assertZeladorOrGlobalAdmin(supabaseAdmin, user, canonicalTenant)) {
+    const delegation=await readActiveDelegation(supabaseAdmin,user.id,canonicalTenant);
+    if(delegation&&!grantAllows(delegation.permissoes,'giras','gerenciar'))return {allowed:false,notFound:false};
+    return {allowed:true,notFound:false,tenantId:canonicalTenant,scopeIds:mutationScopeIds};
   }
   return { allowed: false, notFound: false };
+}
+
+export function calendarEventTenantFilter(scopeIds:string[]):string{
+ return [...new Set(scopeIds.map(id=>String(id||'').trim()).filter(Boolean))]
+  .flatMap(id=>[`tenant_id.eq.${id}`,`lider_id.eq.${id}`]).join(',');
+}
+
+export async function resolveObligationNotice(
+  sb: SupabaseClient,
+  user: { id: string; email?: string | null },
+  eventId: string,
+  requestedTenant?: string,
+) {
+  const access = await userCanModifyCalendarEvent(sb, user, eventId, requestedTenant);
+  if (!access.allowed || !access.tenantId || !access.scopeIds?.length) return null;
+  const context = await calendarManagementContext(sb, user, access.tenantId);
+  if ('error' in context) return null;
+  const { data, error } = await sb.from('calendario_axe')
+    .select('titulo, data, descricao')
+    .eq('id', eventId)
+    .eq('tipo', 'Obrigação')
+    .or(calendarEventTenantFilter(access.scopeIds))
+    .maybeSingle();
+  if (error) throw error;
+  const childId = String(data?.descricao || '').match(/(?:^|\n)=== METADADOS ===\r?\nFILHO_ID:([0-9a-f-]{36})\s*$/i)?.[1];
+  if (!data || !childId) return null;
+  return {
+    childId,
+    house: access.tenantId,
+    title: 'Novo compromisso da casa',
+    body: `${data.titulo} · ${data.data}`,
+    url: '/dashboard#obrigacoes',
+  };
 }

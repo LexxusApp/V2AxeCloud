@@ -15,6 +15,7 @@ import {
 import { motion, AnimatePresence } from 'framer-motion';
 import { supabase } from '../lib/supabase';
 import { authFetch } from '../lib/authenticatedFetch';
+import {fetchAllFinancialTransactions} from '../lib/financialTransactions';
 import { cn } from '../lib/utils';
 import PixPaymentModal, { PixConfig } from '../components/PixPaymentModal';
 import { AppPageShell } from '../components/app/AppTopNav';
@@ -30,6 +31,8 @@ import ReceiptReviewPanel from '../components/financial/ReceiptReviewPanel';
 import {receiptRequest,signalReceiptUpdate,useReceiptReviews} from '../lib/receiptReviewClient';
 import {showHouseToast} from '../lib/houseToast';
 import FilhoMonthlyExperience from '../components/filho/FilhoMonthlyExperience';
+import {useMercadoPagoConnection} from '../components/payments/MercadoPagoConnection';
+import MercadoPagoMonthlyDialog from '../components/payments/MercadoPagoMonthlyDialog';
 
 interface MensalidadeFilhoProps {
   user: any;
@@ -87,8 +90,15 @@ export default function MensalidadeFilho({ user, tenantData, setActiveTab }: Men
   const [cpfDraft, setCpfDraft] = useState('');
   const [cpfSaving, setCpfSaving] = useState(false);
   const [cpfError, setCpfError] = useState<string | null>(null);
+  const [dynamicPixPayload, setDynamicPixPayload] = useState<string | null>(null);
+  const [dynamicPixTxid, setDynamicPixTxid] = useState<string | null>(null);
+  const [dynamicPixValor, setDynamicPixValor] = useState<number | null>(null);
+  const [isAutoPilot, setIsAutoPilot] = useState<boolean>(false);
 
   const tenantId = tenantData?.tenant_id;
+  const mpConnection=useMercadoPagoConnection(tenantId);
+  const [mpDebt,setMpDebt]=useState<any>(null);
+  useEffect(()=>setMpDebt(null),[tenantId,user?.id]);
   const userId = user?.id;
   const receiptFeed=useReceiptReviews(userId,tenantId,Boolean(userId&&tenantId),'todos');
   const [selectedReceiptId,setSelectedReceiptId]=useState('');
@@ -96,8 +106,19 @@ export default function MensalidadeFilho({ user, tenantData, setActiveTab }: Men
   const uploadRequest=useRef<{key:string;id:string}|null>(null);
   const uploadingRef=useRef(false);
   const [receiptMessage,setReceiptMessage]=useState('');
+  const submittedReceipt=useRef<string|null>(null);
+  const receiptSnapshot=useRef<{scope:string;statuses:Map<string,string>}>({scope:'',statuses:new Map()});
   const receiptScope=useRef(`${userId}:${tenantId}`);receiptScope.current=`${userId}:${tenantId}`;
-  useEffect(()=>{setReceiptMessage('');setSelectedReceiptId('');receiptDebt.current='';uploadRequest.current=null;},[userId,tenantId]);
+  useEffect(()=>{setReceiptMessage('');setSelectedReceiptId('');receiptDebt.current='';uploadRequest.current=null;submittedReceipt.current=null;},[userId,tenantId]);
+  useEffect(()=>{
+    const scope=`${userId}:${tenantId}`,previous=receiptSnapshot.current;
+    const changed=receiptFeed.rows.some(row=>row.status!=='em_analise'&&(row.id===submittedReceipt.current||(previous.scope===scope&&previous.statuses.get(row.id)==='em_analise')));
+    receiptSnapshot.current={scope,statuses:new Map(receiptFeed.rows.map(row=>[row.id,row.status] as const))};
+    if(!changed)return;
+    submittedReceipt.current=null;
+    setReceiptMessage('');
+    void fetchData();
+  },[receiptFeed.rows,userId,tenantId]);
   function requestReceipt(id:string){receiptDebt.current=id;setSelectedReceiptId(id);comprovanteInputRef.current?.click();}
   useEffect(()=>{if(!pendingMensalidadesList.some(item=>item.id===selectedReceiptId))setSelectedReceiptId(pendingMensalidadesList[0]?.id||'');},[pendingMensalidadesList,selectedReceiptId]);
 
@@ -219,16 +240,15 @@ export default function MensalidadeFilho({ user, tenantData, setActiveTab }: Men
             tenantId,
             userId,
             userRole: "filho",
-            limit: "150",
           });
           const em = String(user?.email || "").trim();
           if (em) txParams.set("userEmail", em);
           const txHeaders: Record<string, string> = {};
           if (token) txHeaders.Authorization = `Bearer ${token}`;
-          const txRes = await authFetch(`/api/transactions?${txParams.toString()}`, { headers: txHeaders });
-          if (txRes.ok) {
-            const { data: txRaw } = await txRes.json();
-            const txs = (txRaw || []) as any[];
+          const {data:txs} = await fetchAllFinancialTransactions<any>(
+            url=>authFetch(url,{headers:txHeaders,cache:'no-store'}),`/api/transactions?${txParams.toString()}`,
+          );
+          {
             const now = new Date();
             const y = now.getFullYear();
             const mo = now.getMonth();
@@ -278,8 +298,6 @@ export default function MensalidadeFilho({ user, tenantData, setActiveTab }: Men
             }
             setPendingMensalidade(snapPending);
             setPendingMensalidadesList(pendingItemsList);
-          } else {
-            throw new Error("Não foi possível atualizar os lançamentos. Tente novamente.");
           }
         } else {
           setMensalidades([]);
@@ -308,7 +326,7 @@ export default function MensalidadeFilho({ user, tenantData, setActiveTab }: Men
   }
 
   const ensurePixConfig = async () => {
-    if (pixFetched || !tenantId) return;
+    if (!tenantId) return;
     setLoadingPix(true);
     try {
       const res = await authFetch(`/api/v1/financial/pix-config?tenantId=${encodeURIComponent(tenantId)}`);
@@ -329,6 +347,7 @@ export default function MensalidadeFilho({ user, tenantData, setActiveTab }: Men
         setPixConfig(null);
       }
     } catch (err) {
+      setPixConfig(null);
       console.error('Error fetching pix config:', err);
     } finally {
       setLoadingPix(false);
@@ -337,10 +356,70 @@ export default function MensalidadeFilho({ user, tenantData, setActiveTab }: Men
   };
 
   const openPixModal = async (item?: any) => {
-    setSelectedPixItem(item || pendingMensalidade);
+    const targetItem = item || pendingMensalidade;
+    setSelectedPixItem(targetItem);
+    setDynamicPixPayload(null);
+    setDynamicPixTxid(null);
+    setDynamicPixValor(null);
+    setIsAutoPilot(false);
     setPixModalOpen(true);
     await ensurePixConfig();
+
+    // Se for o terreiro piloto (vendasmercadolivrev1@gmail.com), tenta gerar Pix dinâmico com baixa automática
+    if (tenantId && targetItem?.id) {
+      try {
+        const res = await authFetch('/api/v1/financial/mensalidade/dynamic-pix', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            tenant_id: tenantId,
+            mensalidade_id: targetItem.id,
+            filho_id: filho?.id,
+          }),
+        });
+        if (res.ok) {
+          const data = await res.json();
+          if (data.isPilot && data.success && data.copyPaste) {
+            setDynamicPixPayload(data.copyPaste);
+            setDynamicPixTxid(data.txid);
+            const parsedVal = Number(data.valor);
+            setDynamicPixValor(Number.isFinite(parsedVal) && parsedVal > 0 ? parsedVal : null);
+            setIsAutoPilot(true);
+          }
+        }
+      } catch (err) {
+        console.warn('[MensalidadeFilho] Fallback para Pix estático padrão:', err);
+      }
+    }
   };
+
+  useEffect(() => {
+    if (!pixModalOpen || !dynamicPixTxid || !isAutoPilot || !tenantId) return;
+
+    let active = true;
+    const interval = setInterval(async () => {
+      try {
+        const res = await authFetch(
+          `/api/v1/financial/mensalidade/dynamic-pix-status?tenantId=${encodeURIComponent(tenantId)}&txid=${encodeURIComponent(dynamicPixTxid)}`
+        );
+        if (!res.ok) return;
+        const data = await res.json();
+        if (data.paid && active) {
+          clearInterval(interval);
+          setPixModalOpen(false);
+          showHouseToast('Pagamento confirmado! Sua mensalidade foi baixada automaticamente. Axé!', 'success');
+          void fetchData();
+        }
+      } catch (e) {
+        // Silencia erros transitórios no poll
+      }
+    }, 3000);
+
+    return () => {
+      active = false;
+      clearInterval(interval);
+    };
+  }, [pixModalOpen, dynamicPixTxid, isAutoPilot, tenantId]);
 
   async function handleSaveFullCpf() {
     const digits = cpfDraft.replace(/\D/g, '');
@@ -375,7 +454,7 @@ export default function MensalidadeFilho({ user, tenantData, setActiveTab }: Men
     if(!tenantId||uploadingRef.current)return;
     const debtId=receiptDebt.current||selectedReceiptId;
     if(!debtId||!pendingMensalidadesList.some(item=>item.id===debtId)){setReceiptMessage('Escolha a mensalidade antes de enviar.');return;}
-    if(!['image/jpeg','image/png','image/webp'].includes(file.type)||!file.size||file.size>5*1024*1024){setReceiptMessage('Envie uma imagem JPEG, PNG ou WebP de até 5 MB.');return;}
+    if(!['image/jpeg','image/png','image/webp','application/pdf'].includes(file.type)||!file.size||file.size>5*1024*1024){setReceiptMessage('Envie JPEG, PNG, WebP ou PDF de até 5 MB.');return;}
     const scope=`${userId}:${tenantId}`,key=`${scope}:${debtId}:${file.name}:${file.size}:${file.lastModified}`;
     if(uploadRequest.current?.key!==key)uploadRequest.current={key,id:crypto.randomUUID()};
     uploadingRef.current=true;setComprovanteUploading(true);setReceiptMessage('');
@@ -388,6 +467,7 @@ export default function MensalidadeFilho({ user, tenantData, setActiveTab }: Men
       },45_000);
       if(!body.data?.id)throw Error('O recebimento não foi confirmado. Tente novamente.');
       if(receiptScope.current!==scope)return;
+      submittedReceipt.current=body.data.id;
       setReceiptMessage(`${body.message||'Comprovante recebido para análise do zelador.'} Protocolo ${String(body.data.id).slice(0,8).toUpperCase()}.`);
       showHouseToast(body.data.status==='em_analise'?'Comprovante recebido para análise do zelador.':'Situação do comprovante atualizada.');signalReceiptUpdate();void receiptFeed.refresh();
     }catch(error){if(receiptScope.current===scope)setReceiptMessage(error instanceof Error?error.message:'Não foi possível enviar. Tente novamente.');}
@@ -419,7 +499,8 @@ export default function MensalidadeFilho({ user, tenantData, setActiveTab }: Men
           configuredValue={valorMensalidadeConfig}
           dueDay={diaVencimento}
           pixConfig={pixConfig}
-          pixUnavailable={pixNotConfigured}
+          pixUnavailable={pixNotConfigured&&!mpConnection?.connected}
+          onlinePayment={!!mpConnection?.connected}
           uploading={comprovanteUploading}
           needsFullCpf={needsFullCpf}
           cpfDraft={cpfDraft}
@@ -432,8 +513,8 @@ export default function MensalidadeFilho({ user, tenantData, setActiveTab }: Men
           onRequestReceipt={requestReceipt}
           receiptOpenIds={receiptFeed.openIds}
           receiptInputRef={comprovanteInputRef}
-          onOpenPix={() => void openPixModal()}
-          onOpenPixItem={(item) => void openPixModal(item)}
+          onOpenPix={() => mpConnection?.connected&&pendingMensalidade?setMpDebt(pendingMensalidade):void openPixModal()}
+          onOpenPixItem={(item) => mpConnection?.connected?setMpDebt(item):void openPixModal(item)}
           onSelectReceipt={(file) => void handleEnviarComprovante(file)}
           onTalkToHouse={() => setActiveTab('chat')}
           onCpfDraftChange={(value) => {
@@ -442,15 +523,18 @@ export default function MensalidadeFilho({ user, tenantData, setActiveTab }: Men
           }}
           onSaveCpf={() => void handleSaveFullCpf()}
         />
+        {mpDebt&&tenantId&&<MercadoPagoMonthlyDialog key={`${tenantId}:${mpDebt.id}`} tenantId={tenantId} debt={mpDebt} payer={{email:filho?.email||user?.email,cpf:filho?.cpf}} onClose={()=>setMpDebt(null)} onPaid={()=>void fetchData()}/>}
         <section className="my-6 rounded-xl border border-[#E0D7C6] bg-white p-4 sm:p-6"><ReceiptReviewPanel feed={receiptFeed} tenantId={tenantId||''} admin={false}/></section>
         <PixPaymentModal
           open={pixModalOpen}
           onClose={() => setPixModalOpen(false)}
           loading={loadingPix}
           pixConfig={pixConfig}
-          valor={selectedPixItem?.valor || pendingMensalidade?.valor || valorMensalidadeConfig}
+          payload={dynamicPixPayload || undefined}
+          notice={isAutoPilot ? "⚡ Baixa Automática Ativa: Pagamento identificado sozinho em poucos segundos!" : undefined}
+          valor={dynamicPixValor ?? (selectedPixItem?.valor || pendingMensalidade?.valor || valorMensalidadeConfig)}
           descricao={selectedPixItem?.descricao || "Mensalidade Terreiro"}
-          txid="***"
+          txid={dynamicPixTxid || "***"}
           vencimento={(() => {
             if (selectedPixItem?.data) {
               const d = new Date(selectedPixItem.data.length === 10 ? selectedPixItem.data + 'T00:00:00' : selectedPixItem.data);
@@ -551,7 +635,7 @@ export default function MensalidadeFilho({ user, tenantData, setActiveTab }: Men
                     <input
                       ref={comprovanteInputRef}
                       type="file"
-                      accept="image/jpeg,image/png,image/webp,image/*"
+                      accept="image/jpeg,image/png,image/webp,application/pdf"
                       className="hidden"
                       disabled={comprovanteUploading}
                       onChange={(e) => {
@@ -738,9 +822,11 @@ export default function MensalidadeFilho({ user, tenantData, setActiveTab }: Men
         onClose={() => setPixModalOpen(false)}
         loading={loadingPix}
         pixConfig={pixConfig}
-        valor={pendingMensalidade?.valor || valorMensalidadeConfig}
+        payload={dynamicPixPayload || undefined}
+        notice={isAutoPilot ? "⚡ Baixa Automática Ativa: Pagamento identificado sozinho em poucos segundos!" : undefined}
+        valor={dynamicPixValor ?? (pendingMensalidade?.valor || valorMensalidadeConfig)}
         descricao="Mensalidade Terreiro"
-        txid="***"
+        txid={dynamicPixTxid || "***"}
         vencimento={(() => {
           const hoje = new Date();
           let venc = setDate(hoje, diaVencimento);

@@ -1,13 +1,13 @@
 import { useState } from 'react';
-import { ArrowRight, Check, ChevronDown, ChevronLeft, ChevronRight, Clock3, ReceiptText, Search, Wallet } from 'lucide-react';
-import { cantinaDate, consumptionTotal, type CantinaState } from './cantina';
+import { ArrowRight, Check, ChevronDown, ChevronLeft, ChevronRight, Clock3, ReceiptText, Search, Wallet, Trash2 } from 'lucide-react';
+import { cantinaDate, consumptionTotal, type CantinaState, type Consumption } from './cantina';
 import { cantinaHistoryRows, filterCantinaHistory, type CantinaHistoryFilter, type CantinaHistoryView } from './cantinaJournal';
 import { financialMoney as money } from './finance';
 import { WorkflowEmpty } from './WorkflowUI';
 import './cantina-history.css';
 
 const initialFilters: CantinaHistoryFilter = { query: '', period: 'all', status: 'all', origin: 'all' };
-export default function CantinaHistory({ state, members, onCounter }: { state: CantinaState; members: readonly { id: string; name: string }[]; onCounter: () => void }) {
+export default function CantinaHistory({ state, members, onCounter, onRemove }: { state: CantinaState; members: readonly { id: string; name: string }[]; onCounter: () => void; onRemove?:(sale:Consumption)=>void }) {
  const [view, setView] = useState<CantinaHistoryView>('orders'), [filters, setFilters] = useState(initialFilters), [page, setPage] = useState(0);
  const change = (next: Partial<CantinaHistoryFilter>) => { setFilters({ ...filters, ...next }); setPage(0); };
  const all = cantinaHistoryRows(state, view, members), rows = filterCantinaHistory(all, { ...filters, status: view === 'receipts' ? 'all' : filters.status }, Date.now()), pages = Math.max(1, Math.ceil(rows.length / 6)), current = Math.min(page, pages - 1), visible = rows.slice(current * 6, (current + 1) * 6);
@@ -20,7 +20,7 @@ export default function CantinaHistory({ state, members, onCounter }: { state: C
    {view === 'orders' && <p className="ch-payment-note">{row.paid ? `Recebimento: ${cantinaDate(row.receivedAt)}${row.receiptCode ? ` · ${row.receiptCode}` : ''}.` : 'Este consumo ainda não foi recebido e não entrou no caixa.'}</p>}
    {row.sales.map(sale => <section key={sale.id} className="ch-order-detail">{view === 'receipts' && <h3>{sale.code || 'Comanda vinculada'}<small>Consumo em {cantinaDate(sale.createdAt)}</small></h3>}<ul>{sale.lines.map((line, i) => <li key={`${line.id}-${i}`}><span><strong>{line.quantity} × {line.name}</strong><small>{money(line.cents)} por unidade</small></span><strong>{money(line.cents * line.quantity)}</strong></li>)}</ul><p>Total da comanda<strong>{money(consumptionTotal(sale))}</strong></p></section>)}
    {view === 'receipts' && <p className="ch-payment-note">{row.origin === 'book' ? 'Acerto da caderneta' : 'Recebimento à vista'} · {row.sales.length} {row.sales.length === 1 ? 'comanda vinculada' : 'comandas vinculadas'}. Este valor compõe o caixa local uma única vez.</p>}
-  </div></details></li>)}</ol>}
+  </div></details>{view==='orders'&&onRemove&&row.sales.length===1&&<div className="ch-record-actions"><button type="button" className="wf-button secondary cantina-remove" onClick={()=>onRemove(row.sales[0])}><Trash2 size={16}/>Remover lançamento</button></div>}</li>)}</ol>}
   {!!rows.length && <nav className="ch-pagination" aria-label="Páginas do histórico da cantina"><span>Página {current + 1} de {pages} · {current * 6 + 1}–{Math.min((current + 1) * 6, rows.length)} de {rows.length}</span><div><button className="wf-button secondary" aria-label="Página anterior da cantina" disabled={current === 0} onClick={() => setPage(current - 1)}><ChevronLeft size={17}/>Anterior</button><button className="wf-button secondary" aria-label="Próxima página da cantina" disabled={current + 1 >= pages} onClick={() => setPage(current + 1)}>Próxima<ChevronRight size={17}/></button></div></nav>}
   <p className="ch-note">As duas visões mostram etapas da mesma operação e seus totais não devem ser somados.</p>
  </section>;

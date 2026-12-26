@@ -1,0 +1,145 @@
+.pp-house .pp-cols {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(300px, 1fr);
+  gap: 22px;
+  align-items: start;
+  color: #18392e;
+  line-height: 1.5;
+}
+.pp-house :is(form, section, .pp-view) {
+  background: white;
+  border: 1px solid #d9e3d5;
+  border-radius: 16px;
+  padding: clamp(16px, 2vw, 28px);
+  min-width: 0;
+}
+.pp-house aside {
+  display: grid;
+  gap: 18px;
+  min-width: 0;
+}
+.pp-house :is(header, footer, h2, p, a, .pp-cover span) {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.pp-house :is(header, footer) {
+  justify-content: space-between;
+}
+.pp-house h2 {
+  font-size: 21px;
+  margin: 0;
+  color: inherit;
+  letter-spacing: -0.6px;
+}
+.pp-house h3 {
+  font-size: 15px;
+  margin: 19px 0 6px;
+}
+.pp-house p,
+.pp-house footer span {
+  font-size: 13px;
+  color: #53675f;
+  margin: 6px 0;
+}
+.pp-house a {
+  color: #175839;
+  font-weight: 650;
+  font-size: 14px;
+  margin-top: 14px;
+}
+.pp-house fieldset {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  border: none;
+  padding: 0;
+  margin: 22px 0;
+  gap: 17px;
+}
+.pp-house label {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 650;
+}
+.pp-house label:has(textarea) {
+  grid-column: 1/-1;
+}
+.pp-house :is(input, textarea) {
+  font-family: inherit;
+  font-weight: 400;
+  font-size: 15px;
+  line-height: 1.5;
+  resize: vertical;
+  color: #162f26;
+  background: #fcfdfb;
+  border: 1px solid #bfcebf;
+  border-radius: 9px;
+  padding: 10px 12px;
+  width: 100%;
+  min-width: 0;
+}
+.pp-house :is(input, textarea):focus {
+  outline: 2px solid #297456;
+}
+.pp-house footer {
+  border-top: 1px solid #e0e6dd;
+  padding-top: 16px;
+}
+.pp-house .pp-view {
+  overflow: hidden;
+  padding: 0;
+  overflow-wrap: anywhere;
+}
+.pp-house .pp-cover {
+  padding: 24px;
+  background: radial-gradient(
+      circle at 94% 100%,
+      #375946 0 20%,
+      transparent 20.3%
+    ),
+    radial-gradient(circle at 94% 100%, #284b39 0 33%, transparent 33.3%),
+    #102f24;
+  color: #fff8e6;
+}
+.pp-cover small {
+  display: block;
+  color: #ffda70;
+  margin: 15px 0 4px;
+  font-weight: 650;
+}
+.pp-cover h2 {
+  font-size: 26px;
+}
+.pp-detail {
+  padding: 14px 22px;
+  border-top: 1px solid #e3e9df;
+  font-size: 14px;
+}
+.pp-detail p {
+  white-space: pre-wrap;
+  display: block;
+}
+.pp-house [role="alert"] {
+  color: #922817;
+}
+.pp-house.pp-preview {
+  display: block;
+  max-height: 60vh;
+  overflow: auto;
+}
+@media (max-width: 1080px) {
+  .pp-house .pp-cols {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 640px) {
+  .pp-house fieldset {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .pp-house footer button {
+    width: 100%;
+  }
+}

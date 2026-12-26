@@ -25,7 +25,7 @@ export function ChatContactRow({
     if (!canChat) {
       const registro = contact.matricula ? ` Registro: ${contact.matricula}.` : '';
       alert(
-        `${contact.nome} ainda não entrou no app.${registro} Peça para acessar axecloud.com.br/entrar → Membro → Registro + 6 dígitos do CPF. No app: giras, mensalidade, obrigações, recados e chat. Guia: axecloud.com.br/instrucoes/membro`,
+        `${contact.nome} ainda não entrou no app.${registro} Peça para acessar axecloud.com.br/entrar → Membro → Registro e senha enviada pela zeladoria. No app: giras, mensalidade, obrigações, recados e chat. Guia: axecloud.com.br/instrucoes/membro`,
       );
       return;
     }

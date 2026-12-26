@@ -1,4 +1,4 @@
-import { useState, useRef } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import { CalendarDays, Link2, Plus, Trash2 } from 'lucide-react';
 import type { HouseProfile, RadarMedia, RadarProfileDraft } from './completion';
 import { ufOptions } from './completion';
@@ -28,6 +28,15 @@ function LocationEditor({
   const [cepStatus, setCepStatus] = useState<'idle' | 'loading' | 'success' | 'error'>('idle');
   const [cepMessage, setCepMessage] = useState<string>('');
   const lastFetched = useRef<string>('');
+  const requestId = useRef(0);
+  const statusTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const latestDraft = useRef(draft);
+  latestDraft.current = draft;
+
+  useEffect(() => () => {
+    requestId.current++;
+    if (statusTimer.current) clearTimeout(statusTimer.current);
+  }, []);
 
   async function handleCepChange(value: string) {
     const digits = value.replace(/\D/g, '').slice(0, 8);
@@ -36,12 +45,23 @@ function LocationEditor({
     onChange({ ...draft, cep: formatted });
 
     if (digits.length < 8) {
+      requestId.current++;
+      lastFetched.current = '';
+      if (statusTimer.current) clearTimeout(statusTimer.current);
       setCepStatus('idle');
       setCepMessage('');
       return;
     }
 
-    if (digits === lastFetched.current) return;
+    if (digits === lastFetched.current && cepStatus !== 'error') return;
+    const request = ++requestId.current;
+    if (statusTimer.current) clearTimeout(statusTimer.current);
+    const addressAtLookup = {
+      address: latestDraft.current.address,
+      neighborhood: latestDraft.current.neighborhood,
+      city: latestDraft.current.city,
+      uf: latestDraft.current.uf,
+    };
     lastFetched.current = digits;
 
     setCepStatus('loading');
@@ -57,6 +77,7 @@ function LocationEditor({
       } catch {}
 
       // 2. Fallback direto ViaCEP
+      if (request !== requestId.current) return;
       if (!data || !data.cidade) {
         try {
           const res = await fetch(`https://viacep.com.br/ws/${digits}/json/`, { signal: AbortSignal.timeout(3500) });
@@ -74,31 +95,37 @@ function LocationEditor({
         } catch {}
       }
 
+      if (request !== requestId.current) return;
       if (!data || !data.cidade) {
+        lastFetched.current = '';
         setCepStatus('error');
         setCepMessage('CEP não localizado. Preencha manualmente.');
         return;
       }
 
       const st = String(data.estado || '').toUpperCase().slice(0, 2);
-      const matchedUf = ufOptions.includes(st) ? st : draft.uf;
+      const currentDraft = latestDraft.current;
+      const matchedUf = ufOptions.includes(st) ? st : currentDraft.uf;
 
       onChange({
-        ...draft,
+        ...currentDraft,
         cep: formatted,
-        address: data.logradouro || draft.address,
-        neighborhood: data.bairro || draft.neighborhood,
-        city: data.cidade || draft.city,
-        uf: matchedUf,
+        address: currentDraft.address === addressAtLookup.address ? data.logradouro || currentDraft.address : currentDraft.address,
+        neighborhood: currentDraft.neighborhood === addressAtLookup.neighborhood ? data.bairro || currentDraft.neighborhood : currentDraft.neighborhood,
+        city: currentDraft.city === addressAtLookup.city ? data.cidade || currentDraft.city : currentDraft.city,
+        uf: currentDraft.uf === addressAtLookup.uf ? matchedUf : currentDraft.uf,
       });
 
       setCepStatus('success');
       setCepMessage('Endereço preenchido automaticamente ✓');
-      setTimeout(() => {
+      statusTimer.current = setTimeout(() => {
+        if (request !== requestId.current) return;
         setCepStatus('idle');
         setCepMessage('');
       }, 4000);
     } catch {
+      if (request !== requestId.current) return;
+      lastFetched.current = '';
       setCepStatus('error');
       setCepMessage('Falha ao consultar CEP. Preencha manualmente.');
     }
@@ -172,7 +199,7 @@ function LocationEditor({
         </label>
         <label className="wf-field">
           Cidade do perfil público
-          <input required maxLength={80} value={draft.city} onChange={e => field('city', e.target.value)} />
+          <input maxLength={80} value={draft.city} onChange={e => field('city', e.target.value)} />
         </label>
         <label className="wf-field">
           Estado do perfil público
@@ -263,7 +290,6 @@ function LocationEditor({
                 <label className="wf-field">
                   Link da rede social {i + 1}
                   <input
-                    required
                     type="url"
                     maxLength={700}
                     value={s.url}
@@ -313,7 +339,7 @@ export default function RadarProfileEditor({ section, draft, onChange, busy, onF
         <div className="rs-fields-two">
           <label className="wf-field">
             Nome público da casa
-            <input maxLength={100} required value={draft.publicName} onChange={e => field('publicName', e.target.value)} />
+            <input maxLength={100} value={draft.publicName} onChange={e => field('publicName', e.target.value)} />
           </label>
           <label className="wf-field">
             Tradição da casa
@@ -326,13 +352,12 @@ export default function RadarProfileEditor({ section, draft, onChange, busy, onF
         </div>
         <label className="wf-field">
           Biografia da casa
-          <textarea required maxLength={2000} value={draft.description} onChange={e => field('description', e.target.value)} />
+          <textarea maxLength={2000} value={draft.description} onChange={e => field('description', e.target.value)} />
           <small>{draft.description.length}/2000 caracteres</small>
         </label>
         <label className="wf-field">
           Orientações para visitantes
           <textarea
-            required
             maxLength={1500}
             value={draft.instructions}
             onChange={e => field('instructions', e.target.value)}
@@ -410,8 +435,7 @@ export default function RadarProfileEditor({ section, draft, onChange, busy, onF
                   <label className="wf-field rs-wide">
                     Nome da gira {i + 1}
                     <input
-                      required
-                      maxLength={90}
+                      maxLength={80}
                       value={s.title}
                       onChange={e =>
                         field(
@@ -443,7 +467,6 @@ export default function RadarProfileEditor({ section, draft, onChange, busy, onF
                   <label className="wf-field">
                     Início da gira {i + 1}
                     <input
-                      required
                       type="time"
                       value={s.start}
                       onInput={e =>

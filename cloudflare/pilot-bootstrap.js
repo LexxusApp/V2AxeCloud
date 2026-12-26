@@ -7,8 +7,7 @@ export function pilotBootstrap(ids,allowManagers=false) {
 // Keep the connector as source text: Worker bundlers add closure helpers such as
 // __name to real functions, which cannot survive Function.toString() in the page.
 const pilotConnector=String.raw`function connectPilot({ids,allowManagers,styles,markup}) {
- const handoff='__axe_pilot_handoff';
- let last='',candidate='',failures=0,busy=false,cover=null,style=null;
+ let last='',candidate='',failures=0,busy=false,cover=null,style=null,recheckAt=0;
  const release=()=>{cover?.remove();style?.remove();cover=style=null;};
  const feedback=(message,failed=false)=>{if(cover){cover.querySelector('#boot-status').textContent=message;cover.querySelector('#boot-progress').hidden=failed;cover.querySelector('#boot-recovery').hidden=!failed;}};
  const hold=()=>{
@@ -18,17 +17,18 @@ const pilotConnector=String.raw`function connectPilot({ids,allowManagers,styles,
   cover.querySelector('#boot-retry').onclick=event=>{event.preventDefault();last='';failures=0;void probe();};
  };
  async function probe(){
-  const params=new URLSearchParams(location.search);
-  if(busy||!location.pathname.startsWith('/dashboard')||params.has('classic')||params.has(handoff))return;
+  if(busy||!location.pathname.startsWith('/dashboard')||new URLSearchParams(location.search).has('classic'))return;
   let session;try{session=JSON.parse(localStorage.getItem('axecloud-auth-token')||'null');}catch{return;}
   const token=session?.access_token;
   if(!token||(!allowManagers&&!ids.includes(session?.user?.id))){release();return;}
-  if(token!==candidate){candidate=token;failures=0;}
+  if(token!==candidate){candidate=token;failures=0;recheckAt=0;}
   if(token===last)return;
   if(failures>=3)return;
-  hold();feedback('Conectando sua conta…');busy=true;const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),15000);
+  if(recheckAt && Date.now()<recheckAt)return;
+  if(!recheckAt){hold();feedback('Conectando sua conta…');}
+  busy=true;const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),15000);
   try{
-   const explicitSpace=params.get('space');
+   const explicitSpace=new URLSearchParams(location.search).get('space');
    // An unqualified dashboard URL must not grant priority to the manager UI.
    // The verified backend decides: delegated member by default, owner stays manager.
    const targetSpace=explicitSpace==='member'?'member':explicitSpace==='manager'?'manager':'auto';
@@ -37,17 +37,15 @@ const pilotConnector=String.raw`function connectPilot({ids,allowManagers,styles,
    // A response for an abandoned account must not select the next account's UI.
    let active;try{active=JSON.parse(localStorage.getItem('axecloud-auth-token')||'null');}catch{return;}
    if(active?.access_token!==token||active?.user?.id!==session.user.id)return;
-   if(response.ok){
-    last=token;
-    if(result.enabled){
-     // Change the navigation URL so installed clients fetch the document with the new cookie.
-     params.set(handoff,Date.now().toString(36));
-     location.replace(location.pathname+'?'+params.toString()+(location.hash||''));
-     return;
-    }
+   if(response.ok){last=token;if(result.enabled){location.reload();return;}release();}
+   else if(response.status===403){
+    if(result.code==='SUBSCRIPTION_REQUIRED') { recheckAt=Date.now()+30000; failures=0; }
+    else last=token;
     release();
    }
-   else if(response.status===401||response.status===403){last=token;release();}
+   // Auth owns session renewal. A saved access token may expire while the PWA is closed.
+   // Release the cover so Auth can refresh; a changed token will be probed on the next tick.
+   else if(response.status===401){last=token;release();}
    else throw Error('access');
   }catch{failures++;feedback(failures<3?'Reconectando sua conta…':'Não foi possível conectar agora. Tente novamente.',failures>=3);}
   finally{clearTimeout(timer);busy=false;}

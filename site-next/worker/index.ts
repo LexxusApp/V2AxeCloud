@@ -50,7 +50,7 @@ function secureResponse(response: Response, url: URL): Response {
 
   const contentType = headers.get("content-type") || "";
   if (contentType.includes("text/html")) {
-    headers.set("Cache-Control", "public, max-age=0, s-maxage=300, stale-while-revalidate=86400");
+    headers.set("Cache-Control", "public, max-age=0, s-maxage=300, stale-while-revalidate=86400, no-transform");
   } else if (url.pathname === "/robots.txt" || url.pathname === "/sitemap.xml" || url.pathname === "/llms.txt") {
     headers.set("Cache-Control", "public, max-age=3600, stale-while-revalidate=86400");
   }

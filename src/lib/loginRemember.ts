@@ -26,6 +26,7 @@ export function writeRememberLoginPreference(enabled: boolean): void {
 
 export function readRememberedLoginEmail(): string | null {
   if (typeof window === 'undefined') return null;
+  if (!readRememberLoginPreference()) return null;
   try {
     const value = String(localStorage.getItem(REMEMBER_EMAIL_KEY) || '').trim();
     return value.includes('@') ? value : null;
@@ -54,6 +55,7 @@ export function clearRememberedLoginEmail(): void {
 
 export function readRememberedMemberLogin(): string | null {
   if (typeof window === 'undefined') return null;
+  if (!readRememberLoginPreference()) return null;
   try {
     const value = String(localStorage.getItem(REMEMBER_MEMBER_KEY) || '').trim();
     return value.length > 0 ? value : null;

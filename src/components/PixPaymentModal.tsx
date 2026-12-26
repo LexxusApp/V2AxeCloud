@@ -6,7 +6,7 @@ import { cn } from '../lib/utils';
 import BodyPortal from './BodyPortal';
 import QRCode from 'qrcode';
 
-import { buildPixPayload, type PixConfig } from '../lib/pixPayload';
+import { buildPixPayload, normalizePixKey, assertPixPayload, type PixConfig } from '../lib/pixPayload';
 export { buildPixPayload, type PixConfig } from '../lib/pixPayload';
 
 interface PixPaymentModalProps {
@@ -50,6 +50,7 @@ export default function PixPaymentModal({
     let payload: string;
     try {
       payload = providedPayload || buildPixPayload(pixConfig, valor, txid || '***', descricao);
+      assertPixPayload(payload,valor);
     } catch (error) {
       setPixError(error instanceof Error ? error.message : 'Confira os dados Pix.');
       return;
@@ -81,7 +82,7 @@ export default function PixPaymentModal({
   const handleCopyKey = async () => {
     if (!pixConfig?.chave_pix) return;
     try {
-      await navigator.clipboard.writeText(pixConfig.chave_pix);
+      await navigator.clipboard.writeText(normalizePixKey(pixConfig.chave_pix,pixConfig.tipo_chave));
       setCopiedKey(true);
       setPixError('');
       setTimeout(() => setCopiedKey(false), 2500);

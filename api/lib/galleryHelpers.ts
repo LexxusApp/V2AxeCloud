@@ -68,6 +68,7 @@ export async function ensureMuralAlbum(
 export async function enrichGalleryMediaRows(
   supabaseAdmin: SupabaseClient,
   media: Array<Record<string, unknown>>,
+  userId?: string,
 ) {
   const creatorIds = [
     ...new Set(
@@ -91,8 +92,18 @@ export async function enrichGalleryMediaRows(
     );
   }
 
+  const liked = new Set<string>();
+  if (userId && media.length) {
+    for (let offset = 0; offset < media.length; offset += 100) {
+      const { data, error } = await supabaseAdmin.from('gallery_media_reactions')
+        .select('media_id').eq('user_id', userId).in('media_id', media.slice(offset, offset + 100).map(item => item.id));
+      if (error) throw error;
+      for (const row of data || []) liked.add(row.media_id);
+    }
+  }
   return (media || []).map((item) => ({
     ...item,
+    user_has_liked: userId ? liked.has(String(item.id)) : Boolean(item.user_has_liked),
     likes_count: Number(item?.likes_count ?? 0),
     author_name: item?.created_by
       ? nameByUser[String(item.created_by)] || "Zelador"

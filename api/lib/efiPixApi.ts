@@ -5,6 +5,7 @@ import path from "path";
 import { execFileSync } from "child_process";
 import axios, { type AxiosInstance } from "axios";
 import { resolveEfiEnv, type EfiEnv } from "./efiPay.js";
+import {assertDirectEfiWebhookUrl} from './efiWebhookTarget.js';
 
 export type EfiPixEnv = EfiEnv & {
   baseUrl: string;
@@ -384,4 +385,16 @@ export async function efiPixGetCob(env: EfiPixEnv, txid: string): Promise<{
       : undefined,
     raw: data,
   };
+}
+
+/** Keep the callback on the active VPS API; no credential is returned to clients. */
+export async function efiPixGetWebhook(env:EfiPixEnv):Promise<{webhookUrl:string}> {
+ const token=await efiPixGetAccessToken(env);
+ const {data}=await pixClient(env).get(`/v2/webhook/${encodeURIComponent(env.pixKey)}`,{headers:{Authorization:`Bearer ${token}`}});
+ return {webhookUrl:String(data?.webhookUrl||'')};
+}
+export async function efiPixConfigureWebhook(env:EfiPixEnv,webhookUrl:string):Promise<void> {
+ assertDirectEfiWebhookUrl(webhookUrl);
+ const token=await efiPixGetAccessToken(env);
+ await pixClient(env).put(`/v2/webhook/${encodeURIComponent(env.pixKey)}`,{webhookUrl},{headers:{Authorization:`Bearer ${token}`,'x-skip-mtls-checking':'false'}});
 }

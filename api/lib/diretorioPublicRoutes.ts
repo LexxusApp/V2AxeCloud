@@ -1,3 +1,8 @@
+import { readFileSync as readDirectoryPage } from 'node:fs';
+import {enforcePublicDirectoryAccess} from './directoryPublicAccess.js';
+import {renderLiveDirectoryDocument} from './diretorioSeo.js';
+import {buildDiretorioWhatsappHref} from '../../lib/diretorioWhatsapp.js';
+import { resolve as resolveDirectoryPage } from 'node:path';
 import type { Express, Request, Response } from "express";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { apiReadRateLimit, publicFormRateLimit } from "./rateLimit.js";
@@ -14,9 +19,9 @@ import {
   slugifyBairro,
 } from "../../lib/diretorioBairro.js";
 import {
-  fetchAllTerreirosRows,
-  fetchTerreirosByCitySlug,
-  fetchTerreirosByEstado,
+  fetchAllTerreirosRows as fetchRawDirectoryRows,
+  fetchTerreirosByCitySlug as fetchRawDirectoryCity,
+  fetchTerreirosByEstado as fetchRawDirectoryState,
 } from "../../lib/diretorioQuery.js";
 import {
   fetchBestGooglePhoto,
@@ -26,7 +31,14 @@ import {
 import { isPlausibleDiretorioCoordinate } from "../../lib/diretorioCoordinates.js";
 import { resolveDiretorioTipo } from "../../lib/diretorioTipo.js";
 import { isDiretorioListingIndexable, isDiretorioListingPublishable } from "../../lib/diretorioQuality.js";
-import { cachedJson } from "./ttlCache.js";
+// Contact availability must never be retained by an application/CDN catalogue cache.
+async function cachedJson<T>(_key:string,_ttl:number,load:()=>Promise<T>):Promise<T>{return load();}
+async function fetchAllTerreirosRows(sb:SupabaseClient,table:string,select:string){
+  const rows=await fetchRawDirectoryRows(sb,table,select,(q,{from,to})=>q.eq('publicacao_status','publicado').not('claimed_by_tenant_id','is',null).range(from,to));
+  return enforcePublicDirectoryAccess(sb,rows);
+}
+async function fetchTerreirosByCitySlug(sb:SupabaseClient,table:string,select:string,estado:string,cidade:string){return enforcePublicDirectoryAccess(sb,await fetchRawDirectoryCity(sb,table,select,estado,cidade));}
+async function fetchTerreirosByEstado(sb:SupabaseClient,table:string,select:string,estado:string){return enforcePublicDirectoryAccess(sb,await fetchRawDirectoryState(sb,table,select,estado));}
 import { normalizeGiraSchedule } from "../../lib/giraSchedule.js";
 import { resolveDiretorioPublicWhatsapp, resolveDiretorioWhatsapp } from "../../lib/diretorioWhatsapp.js";
 
@@ -140,6 +152,7 @@ export function resolveDiretorioCardPhotoUrl(row: Record<string, unknown>, slug:
 }
 
 function mapRow(row: Record<string, unknown>) {
+  if (!row.claimed_by_tenant_id) row = {...row, foto_url:null, owner_photo_url:null, cover_photo_url:null, gallery_photo_urls:[]};
   const slug = String(row.slug || "").trim();
   const cidade = String(row.cidade || "").trim();
   const estado = row.estado ? String(row.estado).trim().toUpperCase() : null;
@@ -171,6 +184,7 @@ function mapRow(row: Record<string, unknown>) {
     telefone: row.telefone ? String(row.telefone).trim() : null,
     whatsapp,
     hasWhatsapp: Boolean(whatsapp),
+    whatsappDisponivel: row.whatsappDisponivel !== false,
     fotoUrl: resolveDiretorioCardPhotoUrl(row, slug),
     coverPhotoUrl: row.cover_photo_url ? String(row.cover_photo_url).trim() : null,
     galleryPhotoUrls,
@@ -204,6 +218,24 @@ function diretorioFotoProxyPath(slug: string): string {
 }
 
 export function registerDiretorioPublicRoutes(app: Express, { supabaseAdmin: sb }: Deps) {
+  // Check live ownership before serving a prerender; old static files must never resurrect an unlinked listing.
+  app.get('/terreiro/:slug', async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control','no-store');
+    const slug = String(req.params.slug || '');
+    if (!/^[a-z0-9-]+$/.test(slug)) return res.status(404).end();
+    try {
+      const {data,error} = await sb.from(TABLE).select(SELECT).eq('slug',slug).maybeSingle();
+      if (error) return res.status(503).send('Não foi possível conferir este perfil. Tente novamente.');
+      const [liveRow]=data?await enforcePublicDirectoryAccess(sb,[data]):[];
+      if (!liveRow) {
+        res.setHeader('X-Robots-Tag','noindex, noimageindex');
+        return res.status(410).send('Este perfil não está disponível no diretório AxéCloud.');
+      }
+      const template=readDirectoryPage(resolveDirectoryPage('landing-dist','__react_shell.html'),'utf8');
+      res.type('html');return res.send(renderLiveDirectoryDocument(template,liveRow));
+    } catch { return res.status(503).send('Não foi possível conferir este perfil. Tente novamente.'); }
+  });
+
   app.post(
     "/api/v1/public/diretorio/terreiro/:slug/reivindicar",
     publicFormRateLimit,
@@ -451,7 +483,7 @@ export function registerDiretorioPublicRoutes(app: Express, { supabaseAdmin: sb 
           const data = await fetchAllTerreirosRows(
             sb,
             TABLE,
-            "nome, endereco, link_maps, slug, cidade, estado, cidade_slug, tipo, publicacao_status",
+            "nome, endereco, link_maps, slug, cidade, estado, cidade_slug, tipo, claimed_by_tenant_id, publicacao_status",
           );
 
           const map = new Map<
@@ -480,7 +512,7 @@ export function registerDiretorioPublicRoutes(app: Express, { supabaseAdmin: sb 
         },
       );
 
-      res.setHeader("Cache-Control", "public, max-age=300, s-maxage=600");
+      res.setHeader("Cache-Control", "no-store");
       res.setHeader("X-Dir-Cache", "enabled");
       res.json(payload);
     } catch (e: unknown) {
@@ -504,7 +536,7 @@ export function registerDiretorioPublicRoutes(app: Express, { supabaseAdmin: sb 
         },
       );
 
-      res.setHeader("Cache-Control", "public, max-age=60, s-maxage=600");
+      res.setHeader("Cache-Control", "no-store");
       res.setHeader("X-Dir-Cache", "enabled");
       res.json(payload);
     } catch (e: unknown) {
@@ -526,7 +558,7 @@ export function registerDiretorioPublicRoutes(app: Express, { supabaseAdmin: sb 
         .filter((row) => row.tipo === "terreiro" && row.latitude !== null && row.longitude !== null);
       const cities = [...new Set(rows.map((row) => String(row.cidade || "")))];
       const ufs = [...new Set(rows.map((row) => String(row.estado || "")))];
-      res.setHeader("Cache-Control", "public, max-age=60, s-maxage=300");
+      res.setHeader("Cache-Control", "no-store");
       res.json({
         v: 2,
         t: { listed: rows.length, exact: rows.length },
@@ -556,12 +588,14 @@ export function registerDiretorioPublicRoutes(app: Express, { supabaseAdmin: sb 
 
       const { data, error } = await sb
         .from(TABLE)
-        .select("foto_url, owner_photo_url")
+        .select("foto_url, owner_photo_url, claimed_by_tenant_id, slug")
         .in("slug", variants)
         .limit(1)
         .maybeSingle();
       if (error) throw error;
 
+      if (!data?.claimed_by_tenant_id) return res.status(404).end();
+      if(!(await enforcePublicDirectoryAccess(sb,[data])).length)return res.status(404).end();
       const ownerPhotoUrl = data?.owner_photo_url ? String(data.owner_photo_url).trim() : "";
       if (isPublicDirectoryPhotoUrl(ownerPhotoUrl)) {
         res.setHeader("Cache-Control", "public, max-age=3600, s-maxage=86400");
@@ -617,7 +651,9 @@ export function registerDiretorioPublicRoutes(app: Express, { supabaseAdmin: sb 
         if (error) throw error;
         if (!data) return res.status(404).json({ error: "Terreiro não encontrado no diretório." });
 
-        const publicItem = mapRow(data as Record<string, unknown>);
+        const [liveRow]=await enforcePublicDirectoryAccess(sb,[data]);
+        if(!liveRow)return res.status(404).json({error:'Terreiro não encontrado.'});
+        const publicItem = mapRow(liveRow);
         if (!isDiretorioListingPublishable(data as Record<string, unknown>) || publicItem.tipo !== 'terreiro') {
           return res.status(404).json({ error: "Este perfil ainda não possui dados públicos confiáveis." });
         }
@@ -641,20 +677,20 @@ export function registerDiretorioPublicRoutes(app: Express, { supabaseAdmin: sb 
               publicItem.descricao = String(ownerProfile.descricao_publica).trim();
             }
             const leaderWa = ownerProfile.whatsapp_publico || ownerProfile.whatsapp;
-            if (leaderWa && !publicItem.whatsapp) {
+            if (publicItem.whatsappDisponivel && leaderWa && !publicItem.whatsapp) {
               const normalized = resolveDiretorioWhatsapp(leaderWa, null);
               if (normalized) {
                 publicItem.whatsapp = normalized;
                 publicItem.hasWhatsapp = true;
               }
             }
-            if (leaderWa && !publicItem.telefone) {
+            if (publicItem.whatsappDisponivel && leaderWa && !publicItem.telefone) {
               publicItem.telefone = String(leaderWa);
             }
           }
         }
 
-        res.setHeader("Cache-Control", "public, max-age=300, s-maxage=600");
+        res.setHeader("Cache-Control", "no-store");
         res.json({ ...publicItem, tradicao });
       } catch (e: unknown) {
         console.error("[public/diretorio/terreiro]", e);
@@ -662,6 +698,19 @@ export function registerDiretorioPublicRoutes(app: Express, { supabaseAdmin: sb 
       }
     },
   );
+
+  // Revalidate at the moment of contact, including buttons on already-open pages.
+  app.get('/api/v1/public/diretorio/terreiro/:slug/contato',publicFormRateLimit,async(req,res)=>{
+    res.setHeader('Cache-Control','no-store');
+    try{
+      const slug=String(req.params.slug||'');
+      const [row]=await enforcePublicDirectoryAccess(sb,[{slug}]);
+      if(!row||!row.hasWhatsapp)return res.status(404).send('WhatsApp indisponível para esta casa.');
+      const link=buildDiretorioWhatsappHref({nome:String(row.nome||'a casa'),whatsapp:row.whatsapp});
+      if(!link)return res.status(404).send('WhatsApp indisponível para esta casa.');
+      return res.redirect(302,link);
+    }catch{return res.status(503).send('Não foi possível conferir o contato agora.');}
+  });
 
   /** Registra interesse explícito no contato da casa sem expor o número no log. */
   app.post(
@@ -678,7 +727,9 @@ export function registerDiretorioPublicRoutes(app: Express, { supabaseAdmin: sb 
           return res.status(404).json({ error: "Terreiro não encontrado." });
         }
 
-        const publicItem = mapRow(data as Record<string, unknown>);
+        const [liveRow]=await enforcePublicDirectoryAccess(sb,[data]);
+        if(!liveRow)return res.status(404).json({error:'Terreiro não encontrado.'});
+        const publicItem = mapRow(liveRow);
         if (publicItem.tipo !== "terreiro" || !publicItem.gerenciada || !publicItem.hasWhatsapp) {
           return res.status(404).json({ error: "WhatsApp não disponível para este terreiro." });
         }
@@ -769,7 +820,9 @@ export function registerDiretorioPublicRoutes(app: Express, { supabaseAdmin: sb 
           return res.status(404).json({ error: "Terreiro não encontrado." });
         }
 
-        const publicItem = mapRow(data as Record<string, unknown>);
+        const [liveRow]=await enforcePublicDirectoryAccess(sb,[data]);
+        if(!liveRow)return res.status(404).json({error:'Terreiro não encontrado.'});
+        const publicItem = mapRow(liveRow);
         if (publicItem.tipo !== "terreiro") return res.status(404).json({ error: "Terreiro não encontrado." });
 
         const traffic = directoryTrafficMetadata(req.body, publicItem.slug);
@@ -806,7 +859,9 @@ export function registerDiretorioPublicRoutes(app: Express, { supabaseAdmin: sb 
         if (!data || !isDiretorioListingPublishable(data as Record<string, unknown>)) {
           return res.status(404).json({ error: "Terreiro não encontrado." });
         }
-        const publicItem = mapRow(data as Record<string, unknown>);
+        const [liveRow]=await enforcePublicDirectoryAccess(sb,[data]);
+        if(!liveRow)return res.status(404).json({error:'Terreiro não encontrado.'});
+        const publicItem = mapRow(liveRow);
         if (publicItem.tipo !== "terreiro") return res.status(404).json({ error: "Terreiro não encontrado." });
 
         if (traffic.visitor_id) {
@@ -886,7 +941,7 @@ export function registerDiretorioPublicRoutes(app: Express, { supabaseAdmin: sb 
             : null;
         const responseItems = limit ? payload.items.slice(0, limit) : payload.items;
 
-        res.setHeader("Cache-Control", "public, max-age=300, s-maxage=600");
+        res.setHeader("Cache-Control", "no-store");
         res.setHeader("X-Dir-Cache", "enabled");
         res.json({ ...payload, items: responseItems });
       } catch (e: unknown) {
@@ -958,7 +1013,7 @@ export function registerDiretorioPublicRoutes(app: Express, { supabaseAdmin: sb 
           : null;
         const responseItems = limit ? payload.items.slice(0, limit) : payload.items;
 
-        res.setHeader("Cache-Control", "public, max-age=300, s-maxage=600");
+        res.setHeader("Cache-Control", "no-store");
         res.setHeader("X-Dir-Cache", "enabled");
         res.json({
           ...payload,

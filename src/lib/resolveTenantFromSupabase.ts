@@ -6,9 +6,20 @@ import { supabase } from './supabase';
 
 export async function resolveTenantFromSupabase(
   userId: string,
-  email?: string | null
+  email?: string | null,
+  options?: {member?:boolean}
 ): Promise<string> {
   if (!userId) return '';
+
+  if (options?.member || /^f_[0-9a-f-]{36}@axecloud\.internal$/i.test(String(email||''))) {
+    const {data,error} = await supabase.from('filhos_de_santo')
+      .select('id,user_id,tenant_id,lider_id,status').eq('user_id',userId);
+    if(error)throw error;
+    const active=(data||[]).filter(row=>row.user_id===userId && ['ativo','active'].includes(String(row.status||'').trim().toLowerCase()));
+    // Never choose an old profile, an email match or the first of several houses.
+    if(active.length!==1)return '';
+    return String(active[0].tenant_id||active[0].lider_id||'').trim();
+  }
 
   const { data: byId } = await supabase
     .from('perfil_lider')
@@ -27,10 +38,11 @@ export async function resolveTenantFromSupabase(
     if (shadowF?.[1]) {
       const { data: byShadow } = await supabase
         .from('filhos_de_santo')
-        .select('lider_id, tenant_id')
+        .select('user_id, lider_id, tenant_id')
         .eq('id', shadowF[1])
+        .eq('user_id', userId)
         .maybeSingle();
-      if (byShadow) {
+      if (byShadow?.user_id === userId) {
         const leaderRef = String(byShadow.lider_id || byShadow.tenant_id || '').trim();
         if (leaderRef) {
           const { data: leader } = await supabase
@@ -52,7 +64,7 @@ export async function resolveTenantFromSupabase(
       .select('tenant_id, id')
       .eq('email', em)
       .maybeSingle();
-    if (byEmail) {
+    if (byEmail?.id === userId) {
       const tid = String(byEmail.tenant_id || '').trim() || String(byEmail.id || '').trim();
       if (tid) return tid;
     }

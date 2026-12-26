@@ -105,13 +105,38 @@ export async function reportFeatureFailure(
   const httpStatus = Number(input.httpStatus || 0) || null;
   const source = String(input.source || "api").slice(0, 40);
   const tenantId = String(input.tenantId || "").trim() || null;
+  // These two exact 403 responses enforce the private video pilot. They are
+  // access-control outcomes, including negative tests, rather than outages.
+  if (httpStatus === 403 && [route, String(input.metadata?.action || '')].some(operation =>
+    errorMessage === 'As sessões de estudos não estão liberadas para esta conta e casa.'
+      ? /^(?:GET \/api\/study-video\/access|POST \/api\/study-video\/(?:rooms|join|end|mute))(?:\?[^\s]*)?$/.test(operation)
+      : errorMessage === 'Somente o zelador pode gerenciar esta sessão.' &&
+        /^POST \/api\/study-video\/(?:rooms|end|mute)(?:\?[^\s]*)?$/.test(operation))) {
+    return {saved: false, deduped: true};
+  }
   // Uma preferência da zeladoria bloqueou o envio; não houve falha do serviço.
   if (httpStatus === 409 && errorMessage === 'Os disparos deste módulo estão desativados pela zeladoria.' &&
       [route, String(input.metadata?.action || '')].some(operation =>
         /^(?:POST )?\/api\/whatsapp\/send(?:\?[^\s]*)?$/.test(operation))) {
     return { saved: false, deduped: true };
   }
+  // Capacity refusal is a business outcome, not an outage. Match only this exact
+  // response and its participation operation; keep all other conflicts and 5xx.
+  if (httpStatus === 409 && /^Vagas esgotadas(?: para esta gira)?\.$/i.test(errorMessage.trim()) &&
+      [route, String(input.metadata?.action || '')].some(operation =>
+        /^(?:POST )?\/api\/v1\/events\/[0-9a-f-]{36}\/participantes\/(?:respond|[0-9a-f-]{36}\/approve)(?:\?[^\s]*)?$/i.test(operation))) {
+    return { saved: false, deduped: true };
+  }
   const fp = fingerprintOf({ tenantId, feature, route, httpStatus, errorMessage });
+
+  // Ignora ruído de polling de versão e rotas legadas do piloto (não são falhas reais do terreiro)
+  if (
+    /pilot\/version|pilot-version\.json|validar o acesso ao piloto|PILOT_ACCESS_UNAVAILABLE/i.test(
+      `${route} ${errorMessage} ${JSON.stringify(input.metadata || {})}`
+    )
+  ) {
+    return { saved: false, deduped: true };
+  }
 
   const now = Date.now();
   pruneDedup(now);
@@ -254,6 +279,14 @@ export function registerFeatureFailureRoutes(
       const action = String(body.action || "").trim().slice(0, 120) || "acao_desconhecida";
       const errorMessage = String(body.errorMessage || body.error || "Erro no cliente").trim().slice(0, 500);
       const route = (String(body.route || body.path || "").trim() || action).slice(0, 240);
+
+      if (
+        /pilot\/version|pilot-version\.json|validar o acesso ao piloto|PILOT_ACCESS_UNAVAILABLE/i.test(
+          `${action} ${route} ${errorMessage}`
+        )
+      ) {
+        return res.json({ ok: true, ignored: true, reason: "version_poll" });
+      }
       // tenant_id e identidade só vêm de um token Supabase validado; não aceite
       // IDs/e-mails escolhidos pelo cliente em uma rota de telemetria pública.
 

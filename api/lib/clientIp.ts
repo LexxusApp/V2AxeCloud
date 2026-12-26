@@ -23,10 +23,18 @@ function normalizeIp(value: string): string {
  * validado na borda; o runtime só confia nesse cabeçalho quando habilitado.
  */
 export function resolveClientIp(req: RequestLike): string | null {
+  const peer = normalizeIp(String(req.socket?.remoteAddress || ""));
+  // The VPS's local Nginx replaces this header with $remote_addr after
+  // validating Cloudflare peers. Direct callers cannot assert a forwarded IP.
+  if (process.env.TRUST_LOCAL_PROXY_CLIENT_IP === "1" &&
+      (peer === "127.0.0.1" || peer === "::1")) {
+    const trusted = normalizeIp(headerValue(req.headers, "x-axecloud-client-ip"));
+    if (trusted) return trusted;
+  }
   if (process.env.TRUST_PROXY_CLIENT_IP === "1") {
     const trusted = normalizeIp(headerValue(req.headers, "x-axecloud-client-ip"));
     if (trusted) return trusted;
   }
 
-  return normalizeIp(String(req.socket?.remoteAddress || "")) || null;
+  return peer || null;
 }

@@ -44,6 +44,13 @@ function extractErrorMessage(err: unknown): string {
 export async function reportFeatureFailureClient(options: ReportFailureOptions): Promise<void> {
   try {
     const errorMessage = extractErrorMessage(options.error);
+    if (
+      /pilot\/version|pilot-version|validar o acesso ao piloto|PILOT_ACCESS_UNAVAILABLE/i.test(
+        `${options.action} ${options.feature} ${errorMessage}`
+      )
+    ) {
+      return;
+    }
     const dedupKey = `${options.feature}:${options.action}:${errorMessage.slice(0, 80)}`;
     const now = Date.now();
 

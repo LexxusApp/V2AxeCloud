@@ -62,7 +62,7 @@ export async function checkPasswordExposure(password: string): Promise<PasswordE
 export async function rejectCompromisedPassword(password: string): Promise<void> {
   if ((await checkPasswordExposure(password)) === "compromised") {
     throw Object.assign(
-      new Error("Esta senha já apareceu em vazamentos conhecidos. Escolha uma senha diferente."),
+      new Error("Essa senha é fraca. Escolha uma senha mais segura."),
       { status: 400 }
     );
   }

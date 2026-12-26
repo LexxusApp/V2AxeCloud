@@ -165,44 +165,106 @@ export function ChildProfileV3View({
   const [openingPdfUrl, setOpeningPdfUrl] = useState<string | null>(null);
   const [showCpf, setShowCpf] = useState(false);
   const canManageDelegatedAccess = Boolean(tenantData?.tenant_id) && !tenantData?.is_co_admin;
+  const coAdminTenantId = String(tenantData?.tenant_id || '');
+  const coAdminChildId = String(child?.id || '');
+  const coAdminTargetKey = `${coAdminTenantId}:${coAdminChildId}`;
   const [isCoAdmin, setIsCoAdmin] = useState(false);
   const [coAdminEntry,setCoAdminEntry]=useState<CoAdminEntry|null>(null);
   const [permissionOpen,setPermissionOpen]=useState(false);
   const [coAdminLoading, setCoAdminLoading] = useState(false);
+  const [coAdminReadStatus,setCoAdminReadStatus]=useState<'loading'|'ready'|'error'>('loading');
+  const [coAdminReadTarget,setCoAdminReadTarget]=useState('');
+  const coAdminTargetRef=React.useRef(coAdminTargetKey);
+  const coAdminVisitRef=React.useRef(0);
+  coAdminTargetRef.current=coAdminTargetKey;
 
   React.useEffect(() => {
-    if (!canManageDelegatedAccess || isSelfView || !child?.id) return;
+    const targetKey=coAdminTargetKey;
+    const visit=coAdminVisitRef.current+1;
+    coAdminVisitRef.current=visit;
+    if (!canManageDelegatedAccess || isSelfView || !coAdminTenantId || !coAdminChildId) {
+      setPermissionOpen(false);
+      setIsCoAdmin(false);
+      setCoAdminEntry(null);
+      setCoAdminReadTarget('');
+      setCoAdminReadStatus('ready');
+      setCoAdminLoading(false);
+      return () => { if(coAdminVisitRef.current===visit)coAdminVisitRef.current+=1; };
+    }
     let active = true;
     async function checkCoAdmin() {
+      setPermissionOpen(false);
+      setIsCoAdmin(false);
+      setCoAdminEntry(null);
+      setCoAdminReadTarget(targetKey);
+      setCoAdminReadStatus('loading');
+      setCoAdminLoading(false);
       try {
-        const { data } = await supabase
-          .from('piloto_coadministradores')
-          .select('filho_id,ativo,permissoes,updated_at')
-          .eq('tenant_id', tenantData.tenant_id)
-          .eq('filho_id', String(child.id))
-          .eq('ativo', true)
-          .maybeSingle();
-        if (active) {setIsCoAdmin(!!data?.ativo);setCoAdminEntry(data as CoAdminEntry|null);}
+        const data=await fetchCoAdminEntry(coAdminTenantId,coAdminChildId);
+        if (active && coAdminVisitRef.current===visit && coAdminTargetRef.current===targetKey) {
+          setIsCoAdmin(!!data?.ativo);
+          setCoAdminEntry(data);
+          setCoAdminReadStatus('ready');
+        }
       } catch {
-        // noop
+        if (active && coAdminVisitRef.current===visit && coAdminTargetRef.current===targetKey) setCoAdminReadStatus('error');
       }
     }
-    checkCoAdmin();
-    return () => { active = false; };
-  }, [canManageDelegatedAccess, isSelfView, child?.id]);
+    void checkCoAdmin();
+    return () => {
+      active = false;
+      if(coAdminVisitRef.current===visit)coAdminVisitRef.current+=1;
+    };
+  }, [canManageDelegatedAccess, isSelfView, coAdminTenantId, coAdminChildId, coAdminTargetKey]);
+
+  async function fetchCoAdminEntry(tenantId:string,childId:string):Promise<CoAdminEntry|null>{
+    const {data,error}=await supabase
+      .from('piloto_coadministradores')
+      .select('filho_id,ativo,permissoes,updated_at')
+      .eq('tenant_id',tenantId)
+      .eq('filho_id',childId)
+      .eq('ativo',true)
+      .maybeSingle();
+    if(error)throw error;
+    return data as CoAdminEntry|null;
+  }
 
   async function handleToggleCoAdmin() {
-    if (canManageDelegatedAccess && !isSelfView && child?.id) setPermissionOpen(true);
+    if (!canManageDelegatedAccess || isSelfView || !coAdminChildId || !coAdminTenantId || coAdminReadTarget!==coAdminTargetKey) return;
+    if(coAdminReadStatus==='loading')return;
+    const visit=coAdminVisitRef.current;
+    let readyToOpen=coAdminReadStatus==='ready';
+    if(coAdminReadStatus==='error'){
+      setCoAdminReadStatus('loading');
+      try{
+        const data=await fetchCoAdminEntry(coAdminTenantId,coAdminChildId);
+        if(coAdminVisitRef.current!==visit||coAdminTargetRef.current!==coAdminTargetKey)return;
+        setIsCoAdmin(!!data?.ativo);
+        setCoAdminEntry(data);
+        setCoAdminReadStatus('ready');
+        readyToOpen=true;
+      }catch{
+        if(coAdminVisitRef.current===visit&&coAdminTargetRef.current===coAdminTargetKey){
+          setCoAdminReadStatus('error');
+          showHouseToast('Não foi possível carregar as permissões deste membro. Tente novamente.','error');
+        }
+        return;
+      }
+    }
+    if(readyToOpen&&coAdminVisitRef.current===visit&&coAdminTargetRef.current===coAdminTargetKey)setPermissionOpen(true);
   }
   async function saveCoAdminPermissions(permissions:CoAdminPermissions,active:boolean){
-    if(!canManageDelegatedAccess||isSelfView||!child?.id)throw Error('Acesso não autorizado.');
+    if(!canManageDelegatedAccess||isSelfView||!coAdminChildId||coAdminReadTarget!==coAdminTargetKey||coAdminReadStatus!=='ready')throw Error('Acesso não autorizado.');
+    const visit=coAdminVisitRef.current;
     setCoAdminLoading(true);
     try{
-      const {data,error}=await supabase.rpc('piloto_salvar_permissoes_coadministrador',{p_tenant:tenantData.tenant_id,p_filho_id:child.id,p_permissoes:permissions,p_ativo:active});
+      const {data,error}=await supabase.rpc('piloto_salvar_permissoes_coadministrador',{p_tenant:coAdminTenantId,p_filho_id:coAdminChildId,p_permissoes:permissions,p_ativo:active});
       if(error||data?.ok!==true)throw error||Error('O servidor não confirmou as permissões.');
-      setIsCoAdmin(active);setCoAdminEntry({...data,permissoes:permissions});setPermissionOpen(false);
-      showHouseToast(active?'Permissões de gestão atualizadas.':'Acesso de gestão revogado.','success');
-    }finally{setCoAdminLoading(false);}
+      if(coAdminVisitRef.current===visit&&coAdminTargetRef.current===coAdminTargetKey){
+        setIsCoAdmin(active);setCoAdminEntry({...data,permissoes:permissions});setPermissionOpen(false);
+        showHouseToast(active?'Permissões de gestão atualizadas.':'Acesso de gestão revogado.','success');
+      }
+    }finally{if(coAdminVisitRef.current===visit)setCoAdminLoading(false);}
   }
   const nome = String(child.nome || 'Filho de Santo');
   const cargo = String(child.cargo || 'Filho de Santo');
@@ -212,12 +274,6 @@ export function ChildProfileV3View({
   const quizilas = quizilasText(child);
   const waLink = whatsappHref(contato);
   const registro = matricula(child);
-  const cpfDigits = cpf.replace(/\D/g, '');
-  const maskedCpf = cpfDigits.length === 11
-    ? `***.${cpfDigits.slice(3, 6)}.***-${cpfDigits.slice(-2)}`
-    : cpf
-      ? 'CPF protegido'
-      : EMPTY;
   const nextObligation = [...childObligations]
     .filter((obligation) => obligation.status_confirmacao !== 'Confirmado' && obligation.status_confirmacao !== 'Concluído')
     .sort((a, b) => String(a.data || '').localeCompare(String(b.data || '')))[0];
@@ -284,11 +340,11 @@ export function ChildProfileV3View({
         {[
           {
             label: 'Situação cadastral',
-            value: cpf && contato ? 'Cadastro completo' : 'Revisar cadastro',
-            detail: cpf && contato ? 'dados essenciais informados' : 'há informações ausentes',
-            icon: cpf && contato ? ShieldCheck : AlertCircle,
-            color: cpf && contato ? 'text-emerald-700 dark:text-emerald-300' : 'text-amber-700 dark:text-amber-300',
-            bg: cpf && contato ? 'border-emerald-500/30 bg-emerald-500/15' : 'border-amber-500/30 bg-amber-500/15',
+            value: contato ? 'Cadastro completo' : 'Revisar cadastro',
+            detail: contato ? 'dados essenciais informados' : 'há informações ausentes',
+            icon: contato ? ShieldCheck : AlertCircle,
+            color: contato ? 'text-emerald-700 dark:text-emerald-300' : 'text-amber-700 dark:text-amber-300',
+            bg: contato ? 'border-emerald-500/30 bg-emerald-500/15' : 'border-amber-500/30 bg-amber-500/15',
           },
           {
             label: 'Mensalidade',
@@ -412,17 +468,6 @@ export function ChildProfileV3View({
                   </h4>
                   <div className="space-y-4">
                     <InfoField label="Nascimento" value={formatDate(child.data_nascimento)} />
-                    <div className="space-y-1">
-                      <span className="block text-xs font-bold text-zinc-300">CPF registrado</span>
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-sm font-extrabold text-[#F1F5F9]">{showCpf ? cpf || EMPTY : maskedCpf}</span>
-                        {cpf ? (
-                          <button type="button" onClick={() => setShowCpf((value) => !value)} className="grid h-8 w-8 place-items-center rounded-lg text-zinc-300 hover:bg-white/10 hover:text-white" aria-label={showCpf ? 'Ocultar CPF' : 'Revelar CPF'}>
-                            {showCpf ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                          </button>
-                        ) : null}
-                      </div>
-                    </div>
                     <InfoField label="Localização / Residência" value={endereco || EMPTY} />
                     <InfoField label="WhatsApp de Contato" value={contato ? formatTelefoneBr(contato) : EMPTY} />
                     <div className="space-y-1">
@@ -463,7 +508,7 @@ export function ChildProfileV3View({
                           <p className="mt-0.5 text-sm font-black text-[#252019]">Responsável pelo sistema</p>
                         </div>
                       </div>
-                      {isCoAdmin ? (
+                      {coAdminReadTarget===coAdminTargetKey && coAdminReadStatus==='ready' && isCoAdmin ? (
                         <span className="self-start rounded-full border border-[#C7DDCD] bg-[#EFF7F1] px-2.5 py-1 text-[9px] font-black uppercase tracking-wide text-[#17633B] sm:self-auto">
                           Acesso ativo
                         </span>
@@ -481,9 +526,12 @@ export function ChildProfileV3View({
                         <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#17633B]" />
                         O acesso pode ser revogado a qualquer momento sem remover o cadastro do membro.
                       </div>
+                      {coAdminReadTarget===coAdminTargetKey && coAdminReadStatus==='error' && (
+                        <p role="status" className="mt-3 text-xs font-semibold text-[#9C3D32]">Não foi possível conferir o acesso atual. Tente carregar novamente antes de alterar direitos.</p>
+                      )}
                       <button
                         type="button"
-                        disabled={coAdminLoading}
+                        disabled={coAdminLoading || coAdminReadTarget!==coAdminTargetKey || coAdminReadStatus==='loading'}
                         onClick={() => void handleToggleCoAdmin()}
                         className={cn(
                           'mt-4 flex min-h-11 w-full items-center justify-center gap-2 rounded-xl px-4 text-xs font-black transition-all touch-manipulation disabled:cursor-not-allowed disabled:opacity-50',
@@ -492,8 +540,8 @@ export function ChildProfileV3View({
                             : 'border border-[#173323] bg-[#173323] text-white hover:bg-[#22543A]',
                         )}
                       >
-                        {coAdminLoading && <Loader2 className="h-4 w-4 animate-spin" />}
-                        {isCoAdmin ? 'Editar permissões de gestão' : 'Conceder acesso de gestão'}
+                        {(coAdminLoading || coAdminReadTarget!==coAdminTargetKey || coAdminReadStatus==='loading') && <Loader2 className="h-4 w-4 animate-spin" />}
+                        {coAdminReadTarget!==coAdminTargetKey || coAdminReadStatus==='loading' ? 'Carregando acesso…' : coAdminReadStatus==='error' ? 'Tentar carregar permissões' : isCoAdmin ? 'Editar permissões de gestão' : 'Conceder acesso de gestão'}
                       </button>
                     </div>
                   </div>

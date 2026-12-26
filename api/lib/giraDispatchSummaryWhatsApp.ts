@@ -230,6 +230,8 @@ export async function sendGiraDispatchSummaryWhatsApp(
     externalIds: string[];
     apiErrors: number;
     eligible: number;
+    idempotencyKey?: string;
+    stats?: GiraDispatchSummaryStats;
     dispatchStatus: GiraWhatsAppDispatchResult["status"];
   }
 ): Promise<{ sent: boolean; reason?: string }> {
@@ -242,8 +244,8 @@ export async function sendGiraDispatchSummaryWhatsApp(
     return { sent: false, reason: "no-zelador-phone" };
   }
 
-  const stats =
-    opts.eligible === 0
+  const stats = opts.stats ||
+    (opts.eligible === 0
       ? {
           enviados: 0,
           entregues: 0,
@@ -251,12 +253,32 @@ export async function sendGiraDispatchSummaryWhatsApp(
           pendentes: 0,
           eligible: 0,
         }
-      : await fetchDispatchStats(sb, opts.externalIds, opts.apiErrors);
+      : await fetchDispatchStats(sb, opts.externalIds, opts.apiErrors));
 
   stats.eligible = opts.eligible;
 
   const resumo = buildResumoDisparoGiraText(stats);
   const eventoRotulo = String(opts.eventoRotulo || "Gira/Evento").trim().slice(0, 200);
+
+  // Trava de duplicidade: nao reenviar resumo do mesmo evento se ja foi enviado nos ultimos 15 minutos
+  const fifteenMinAgo = new Date(Date.now() - 15 * 60 * 1000).toISOString();
+  const { data: recentSummary } = await sb
+    .from("whatsapp_logs")
+    .select("id")
+    .eq("tenant_id", opts.tenantId)
+    .eq("tipo", "resumo_disparo_gira")
+    .in("status", ["sent", "delivered", "read"])
+    .ilike("mensagem", '%' + eventoRotulo + '%')
+    .gte("created_at", fifteenMinAgo)
+    .limit(1)
+    .maybeSingle();
+
+  if (recentSummary) {
+    console.log(
+      '[gira-summary] resumo duplicado ignorado (ja enviado ha <15m): tenant=' + opts.tenantId + ' evento="' + eventoRotulo + '"'
+    );
+    return { sent: false, reason: "duplicate_summary_cooldown" };
+  }
 
   const { isMetaCloudDirectConfigured, sendMetaCloudTemplate } = await import("./metaCloudSend.js");
   const {
@@ -280,24 +302,26 @@ export async function sendGiraDispatchSummaryWhatsApp(
           nome_zelador: contact.nome,
           evento_rotulo: eventoRotulo,
           resumo,
-        })
+        }),{tenantId:opts.tenantId,source:'resumo_disparo_gira',idempotencyKey:opts.idempotencyKey}
       );
+      if((out as any).queued)return{sent:true,reason:'night-queued'};
       messageId = out.messageId;
     } catch (err: unknown) {
       console.warn(
         `[gira-summary] template ${dedicated} falhou:`,
         err instanceof Error ? err.message : err
       );
-      if (dedicated !== legacy) {
+      if (!opts.idempotencyKey && dedicated !== legacy) {
         try {
           const packed = `Resumo disparo ${eventoRotulo}: ${resumo}`;
           const out = await sendMetaCloudTemplate(
             contact.phone,
             legacy,
             resolveMetaTemplateLanguage(),
-            buildMetaTemplateComponents(contact.nome, packed)
+            buildMetaTemplateComponents(contact.nome, packed),{tenantId:opts.tenantId,source:'resumo_disparo_gira'}
           );
-          messageId = out.messageId;
+          if((out as any).queued)return{sent:true,reason:'night-queued'};
+      messageId = out.messageId;
         } catch (fallbackErr: unknown) {
           console.warn(
             "[gira-summary] fallback aviso_geral falhou:",
@@ -335,6 +359,8 @@ export async function sendGiraDispatchSummaryWhatsApp(
   return { sent: true };
 }
 
+const pendingSummaryTimers = new Map<string, NodeJS.Timeout>();
+
 export function scheduleGiraDispatchSummary(
   sb: SupabaseClient,
   opts: {
@@ -348,8 +374,17 @@ export function scheduleGiraDispatchSummary(
     dispatchStatus: GiraWhatsAppDispatchResult["status"];
   }
 ): void {
+  const timerKey = opts.tenantId + ':' + opts.eventoRotulo;
+  if (pendingSummaryTimers.has(timerKey)) {
+    console.log(
+      '[gira-summary] agendamento duplicado ignorado: ja existe resumo aguardando para "' + opts.eventoRotulo + '"'
+    );
+    return;
+  }
+
   const delayMs = resolveSummaryDelayMs();
-  setTimeout(() => {
+  const timer = setTimeout(() => {
+    pendingSummaryTimers.delete(timerKey);
     void sendGiraDispatchSummaryWhatsApp(sb, opts).catch((err: unknown) => {
       console.error(
         "[gira-summary] delayed send:",
@@ -357,6 +392,8 @@ export function scheduleGiraDispatchSummary(
       );
     });
   }, delayMs);
+
+  pendingSummaryTimers.set(timerKey, timer);
 
   console.log(
     `[gira-summary] agendado em ${Math.round(delayMs / 1000)}s tenant=${opts.tenantId} evento="${opts.eventoRotulo}"`

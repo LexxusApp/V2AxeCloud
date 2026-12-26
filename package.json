@@ -25,7 +25,7 @@
     "dev:site:clean": "npx --yes kill-port 3000 5174 24678 && npm run dev:site",
     "build:landing": "vite build --config vite.landing.config.ts && tsx scripts/prerender-diretorio.ts && node scripts/install-cinematic-marketing.mjs && node scripts/generate-agent-markdown.mjs && node scripts/validate-marketing-build.mjs",
     "build:marketing:cloudflare": "node scripts/build-marketing-cloudflare.mjs",
-    "deploy:marketing:cloudflare": "npx --yes wrangler@4.136.3 deploy --config wrangler.marketing-build.jsonc",
+    "deploy:marketing:cloudflare": "node -e \"console.error('PublicaÃ§Ã£o antiga desativada: as pÃ¡ginas de marketing e /m-assets devem ser servidas juntas pela VPS. Use npm run deploy:vps.'); process.exit(1)\"",
     "prerender:diretorio": "tsx scripts/prerender-diretorio.ts",
     "build:all": "npm run build && npm run build:landing",
     "preview": "vite preview",
@@ -35,7 +35,10 @@
     "lint:release": "tsc -p tsconfig.release.json && npm run check:architecture",
     "check:architecture": "node scripts/check-architecture-budgets.mjs",
     "test": "tsx --test tests/*.test.ts",
-    "test:financeiro": "tsx --test tests/financeiroInvariants.test.ts"
+    "test:financeiro": "node scripts/test-financial-integrity.mjs",
+    "test:care": "node --import tsx --test tests/careDatabase.test.ts tests/careRoutes.test.ts",
+    "test:care:ui": "node scripts/test-care-ui.mjs",
+    "verify:marketing:public": "node scripts/verify-marketing-public-assets.mjs"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1045.0",
@@ -43,6 +46,7 @@
     "@cloudflare/containers": "^0.3.7",
     "@fontsource-variable/manrope": "^5.3.0",
     "@google/generative-ai": "^0.24.1",
+    "@livekit/components-react": "2.9.26",
     "@radix-ui/react-dialog": "^1.1.15",
     "@radix-ui/react-toast": "^1.2.15",
     "@supabase/supabase-js": "^2.101.1",
@@ -61,6 +65,8 @@
     "ioredis": "^5.11.1",
     "leaflet": "^1.9.4",
     "lenis": "1.1.14",
+    "livekit-client": "2.25.0",
+    "livekit-server-sdk": "2.20.1",
     "lucide-react": "^0.546.0",
     "motion": "^12.23.24",
     "nodemailer": "^10.0.15",
@@ -78,7 +84,9 @@
     "tsx": "^4.23.1",
     "web-push": "^3.6.7",
     "whois-json": "^2.0.4",
-    "zod": "^4.3.6"
+    "zod": "^4.3.6",
+    "libphonenumber-js": "1.13.17",
+    "country-flag-icons": "1.6.20"
   },
   "devDependencies": {
     "@cloudflare/puppeteer": "^1.4.0",
@@ -100,7 +108,8 @@
     "tailwindcss": "^4.1.14",
     "typescript": "~5.8.2",
     "vite": "^6.4.3",
-    "vite-plugin-pwa": "^1.2.0"
+    "vite-plugin-pwa": "^1.2.0",
+    "@electric-sql/pglite": "^0.6.1"
   },
   "overrides": {
     "protobufjs": "^7.5.6",

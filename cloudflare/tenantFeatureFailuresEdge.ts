@@ -62,6 +62,17 @@ export async function handleTenantFeatureFailuresEdge(
       const tenantId = String(body.tenantId || "").trim() || null;
       const httpStatus = Number(body.httpStatus || 0) || null;
 
+      if (
+        /pilot\/version|pilot-version\.json|validar o acesso ao piloto|PILOT_ACCESS_UNAVAILABLE/i.test(
+          `${action} ${route} ${errorMessage}`
+        )
+      ) {
+        return new Response(JSON.stringify({ ok: true, ignored: true }), {
+          status: 200,
+          headers: corsHeaders,
+        });
+      }
+
       const metadata = {
         action,
         clientUserAgent: request.headers.get("user-agent") || null,

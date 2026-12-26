@@ -48,6 +48,17 @@ export default async function handler(req: any, res: any) {
     .trim()
     .toLowerCase();
   const method = String(req.method || "GET").toUpperCase();
+  if(job==='night-outbound'&&method==='GET'){
+    const secret=process.env.CRON_SECRET,token=String(req.headers?.authorization||'').replace(/^Bearer\s+/i,'');
+    if(!secret||!secureCompare(token,secret))return sendJson(res,401,{error:'Não autorizado'});
+    const sb=getDiscreteSupabaseAdmin();if(!sb)return sendJson(res,503,{error:'Banco indisponível'});
+    try {
+      const drained = await (await import('./lib/nightOutboundWorker.js')).drainNightOutbound(sb);
+      const summaries = await (await import('./lib/nightGiraSummaries.js')).sendCompletedNightGiraSummaries(sb);
+      return sendJson(res, 200, { ok: true, ...drained, summaries });
+    }
+    catch{return sendJson(res,503,{ok:false,error:'Não foi possível processar a fila noturna com segurança.'});}
+  }
 
   if (job === "ping-evolution" && method === "GET") {
     const cronSecret = process.env.CRON_SECRET;
@@ -150,6 +161,24 @@ export default async function handler(req: any, res: any) {
     } catch (error) {
       console.error("[CRON] growth-prospecting:", error);
       return sendJson(res, 500, { error: safeErrorMessage(error, "Erro ao executar prospecção") });
+    }
+  }
+
+  if (job === "gira-reminders" && method === "GET") {
+    const cronSecret = process.env.CRON_SECRET;
+    const authHeader = String(req.headers?.authorization || "").replace(/^Bearer\s+/i, "");
+    if (!cronSecret || !secureCompare(authHeader, cronSecret)) {
+      return sendJson(res, 401, { error: "Não autorizado" });
+    }
+    const sb = getDiscreteSupabaseAdmin();
+    if (!sb) return sendJson(res, 503, { error: "Supabase não configurado." });
+    try {
+      const { runGiraReminders } = await import("./lib/cronWhatsAppJobs.js");
+      const gira = await runGiraReminders(sb, { onlySameDay: true });
+      return sendJson(res, 200, { ok: true, gira });
+    } catch (error) {
+      console.error("[CRON] gira-reminders:", error);
+      return sendJson(res, 500, { error: safeErrorMessage(error, "Erro ao executar lembretes de gira") });
     }
   }
 

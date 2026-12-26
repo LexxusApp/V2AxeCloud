@@ -50,3 +50,5 @@ artifacts/
 /deploy/scripts/set-credenciais-env.py
 /deploy/scripts/set-wa-meta-token.py
 /deploy/scripts/commit-codex-changes.ps1
+
+.interface-cookie-secret

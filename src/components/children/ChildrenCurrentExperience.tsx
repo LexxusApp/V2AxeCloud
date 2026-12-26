@@ -170,8 +170,8 @@ export default function ChildrenCurrentExperience({
               {isLimitReached
                 ? 'Limite atingido'
                 : childrenData.length === 0
-                ? 'Cadastrar primeiro filho'
-                : 'Cadastrar filho'}
+                ? 'Convidar primeiro membro'
+                : 'Convidar membro'}
             </AxeButton>
           </>
         }
@@ -443,7 +443,7 @@ export default function ChildrenCurrentExperience({
                     Inicie o Mapa Vivo da sua Corrente
                   </h3>
                   <p className="mt-2 max-w-2xl text-xs sm:text-sm font-medium text-[#59655E] leading-relaxed">
-                    Cadastre cada médium da casa com orixás de cabeça, cargos litúrgicos, obrigações de santo e envie credenciais automáticas no WhatsApp com 1 clique.
+                    Compartilhe o link da casa. Cada membro confirma o celular, escolhe a própria senha e entra automaticamente na corrente.
                   </p>
 
                   <div className="mt-6 flex flex-wrap items-center gap-3">
@@ -453,7 +453,7 @@ export default function ChildrenCurrentExperience({
                       variant="primary"
                       size="lg"
                     >
-                      Cadastrar primeiro filho
+                      Convidar primeiro membro
                     </AxeButton>
                     <AxeButton
                       onClick={onAdd}
@@ -461,7 +461,7 @@ export default function ChildrenCurrentExperience({
                       variant="gold"
                       size="lg"
                     >
-                      Conhecer recursos litúrgicos
+                      Compartilhar convite
                     </AxeButton>
                   </div>
                 </div>
@@ -501,7 +501,7 @@ export default function ChildrenCurrentExperience({
                     3. Acesso WhatsApp
                   </strong>
                   <p className="mt-1 text-xs font-medium text-[#59655E] leading-relaxed">
-                    Dispare o acesso do filho no WhatsApp sem senhas complexas.
+                    Envie um link para o próprio membro definir uma nova senha.
                   </p>
                 </div>
               </div>
@@ -616,7 +616,7 @@ export default function ChildrenCurrentExperience({
             <div className="mt-4 flex items-start gap-2 rounded-xl bg-[#FAF7F2] p-3 text-[11px] leading-relaxed text-[#59655E]">
               <Fingerprint className="mt-0.5 h-4 w-4 shrink-0 text-[#1F5942]" />
               <span>
-                Login do membro: <strong>WhatsApp, E-mail ou Registro + 6 dígitos do CPF</strong>.
+                Login do membro: <strong>WhatsApp, E-mail ou Registro e senha</strong>.
               </span>
             </div>
           </div>

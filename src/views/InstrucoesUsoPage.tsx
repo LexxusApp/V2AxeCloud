@@ -55,10 +55,10 @@ const MEMBRO_STEPS: StepCard[] = [
   },
   {
     number: '03',
-    title: 'Senha = 6 primeiros dígitos do CPF',
-    desc: 'Sua senha inicial de acesso são exclusivamente os 6 primeiros números do seu CPF, sem pontos nem traço.',
-    badge: 'Exemplo: 123.456.789-00 → Senha: 123456',
-    highlight: '6 primeiros dígitos',
+    title: 'Senha definida pela zeladoria',
+    desc: 'Use a senha entregue pela zeladoria.',
+    badge: 'Login e senha enviados pelo WhatsApp',
+    highlight: 'Senha do membro',
     icon: ShieldCheck,
   },
 ];
@@ -67,15 +67,15 @@ const ZELADOR_STEPS: StepCard[] = [
   {
     number: '01',
     title: 'Cadastre seus Filhos de Santo',
-    desc: 'Na aba Corrente, cadastre o Nome, WhatsApp e CPF de cada médium. O sistema gera automaticamente a matrícula AXC e as credenciais.',
+    desc: 'Na aba Corrente, cadastre o membro. Depois abra Senha e acesso, defina a senha e entregue os dados.',
     badge: 'Cadastro Rápido',
-    highlight: 'Nome + WhatsApp + CPF',
+    highlight: 'Cadastro + senha definida por você',
     icon: Users,
   },
   {
     number: '02',
     title: 'Disparo Oficial pelo WhatsApp',
-    desc: 'As credenciais saem pelo WhatsApp Business oficial da plataforma com link direto. Você não precisa parear o celular nem escanear QR Code.',
+    desc: 'Copie os dados após salvar a senha e entregue ao membro. Ao salvar, o membro recebe o template com login e senha pelo WhatsApp cadastrado.',
     badge: 'Meta Cloud API 100% Oficial',
     highlight: 'Sem QR Code no celular',
     icon: MessageCircle,
@@ -352,13 +352,13 @@ export default function InstrucoesUsoPage({ audience: initialAudience = 'zelador
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
               <div className="space-y-1">
                 <span className="text-xs 2xl:text-sm font-bold uppercase tracking-wider text-[#fbbf24]">
-                  Exemplo Prático de Senha
+                  Seu acesso ao portal
                 </span>
                 <h4 className="text-xl 2xl:text-2xl font-black">
-                  Se o seu CPF for <span className="font-mono text-[#fbbf24]">123.456.789-00</span>
+                  Peça sua senha à zeladoria
                 </h4>
                 <p className="text-sm 2xl:text-base text-emerald-100/80">
-                  Sua senha inicial de acesso será simplesmente os 6 primeiros dígitos:
+                  Entre com a senha entregue pela casa.
                 </p>
               </div>
 
@@ -368,14 +368,14 @@ export default function InstrucoesUsoPage({ audience: initialAudience = 'zelador
                     Sua Senha
                   </span>
                   <p className="text-2xl 2xl:text-3xl font-black font-mono tracking-widest text-[#fbbf24]">
-                    123456
+                    Sua senha
                   </p>
                 </div>
                 <button
                   type="button"
-                  onClick={() => copyExample('123456')}
+                  onClick={() => copyExample('https://axecloud.com.br/entrar?modo=filho')}
                   className="p-2.5 2xl:p-3 rounded-lg bg-white/10 hover:bg-white/20 text-white transition-colors cursor-pointer"
-                  title="Copiar exemplo"
+                  title="Copiar link de entrada"
                 >
                   {copiedKey ? <Check className="w-4 h-4 2xl:w-5 2xl:h-5 text-emerald-400" /> : <Copy className="w-4 h-4 2xl:w-5 2xl:h-5" />}
                 </button>
@@ -468,8 +468,8 @@ export default function InstrucoesUsoPage({ audience: initialAudience = 'zelador
                 <div className="flex items-start gap-3 p-3.5 rounded-xl bg-[#faf8f4] border border-[#1b1813]/6">
                   <CheckCircle2 className="w-4 h-4 text-[#166534] shrink-0 mt-0.5" />
                   <div>
-                    <strong className="block text-[#1b1813] font-bold">3. Você digitou os 6 primeiros números do CPF?</strong>
-                    <span>A senha inicial não é a senha do seu e-mail nem do WhatsApp. São apenas os 6 primeiros dígitos do seu CPF cadastrado pelo terreiro.</span>
+                    <strong className="block text-[#1b1813] font-bold">3. Você digitou a senha entregue pela zeladoria?</strong>
+                    <span>Use a senha definida pela zeladoria, respeitando maiúsculas e minúsculas.</span>
                   </div>
                 </div>
               </>
@@ -487,7 +487,7 @@ export default function InstrucoesUsoPage({ audience: initialAudience = 'zelador
                   <CheckCircle2 className="w-4 h-4 text-[#166534] shrink-0 mt-0.5" />
                   <div>
                     <strong className="block text-[#1b1813] font-bold">Como funciona a confirmação de pagamentos Pix?</strong>
-                    <span>Quando o membro anexa o comprovante, o zelador recebe um aviso no sino. A baixa acontece depois que a zeladoria confere e confirma o recebimento.</span>
+                    <span>Quando você cadastra a chave Pix em Configurações, o comprovante enviado pelo membro é encaminhado para conferência da casa.</span>
                   </div>
                 </div>
 
@@ -506,16 +506,16 @@ export default function InstrucoesUsoPage({ audience: initialAudience = 'zelador
           <div className="mt-8 pt-6 border-t border-[#1b1813]/8 flex flex-col sm:flex-row items-center justify-between gap-4">
             <div className="text-center sm:text-left">
               <p className="text-xs font-bold text-[#1b1813]">Ainda precisa de auxílio?</p>
-              <p className="text-xs text-[#1b1813]/60">{isMembro
-                ? 'Abra o chat do AxéCloud para falar com a zeladoria da sua casa.'
-                : 'Abra um chamado no menu Suporte e acompanhe as respostas no sistema.'}</p>
+              <p className="text-xs text-[#1b1813]/60">Envie sua dúvida pelo formulário oficial de atendimento.</p>
             </div>
             <a
-              href={isMembro ? loginHref : '/suporte'}
+              href="https://axecloud.com.br/?contato=1"
+              target="_blank"
+              rel="noopener noreferrer"
               className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#166534] text-white text-xs font-bold hover:bg-[#14532d] transition-colors shadow-xs"
             >
               <MessageCircle className="w-4 h-4" />
-              <span>{isMembro ? 'Entrar como membro' : 'Abrir suporte'}</span>
+              <span>Falar com o Suporte</span>
             </a>
           </div>
         </div>

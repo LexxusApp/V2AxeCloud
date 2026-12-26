@@ -4,9 +4,10 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { format } from "date-fns";
-import { childEligibleForDueMonth, clampDayInMonth } from "./mensalidadeEligibility.js";
+import { childCanGenerateMonthly, clampDayInMonth } from "./mensalidadeEligibility.js";
 import { resolveLeaderId } from "./tenantAccess.js";
 import { filterActiveTenantIds } from "./activeTenantScope.js";
+import { cancelledMonthlyInPeriod } from "../../lib/monthlyCancellation.js";
 
 const BR_TZ = "America/Sao_Paulo";
 
@@ -95,12 +96,13 @@ async function hasPendingThisMonth(
   const fid = filhoId.toLowerCase();
   const { data } = await sb
     .from("financeiro")
-    .select("id, status, descricao, data, filho_id")
+    .select("id, status, descricao, data, data_vencimento, filho_id, categoria")
     .eq("categoria", "Mensalidade")
     .or(`filho_id.eq.${filhoId},descricao.ilike.%ID:${filhoId}%`);
 
   for (const row of data || []) {
     if (deriveFilhoIdFromRow(row) !== fid) continue;
+    if (cancelledMonthlyInPeriod(row, monthStart, monthEnd)) return true;
     if (!rowLooksUnpaid(row)) continue;
     const ymd = String((row as { data?: string }).data || "").slice(0, 10);
     if (ymd >= monthStart && ymd <= monthEnd) return true;
@@ -157,7 +159,7 @@ async function syncTenantPendencias(
 
   const { data: children, error: childErr } = await sb
     .from("filhos_de_santo")
-    .select("id, nome, tenant_id, lider_id, created_at, data_entrada, status")
+    .select("id, nome, tenant_id, lider_id, created_at, data_entrada, status, mensalidade_isento, mensalidade_reativada_em")
     .or(
       [
         `tenant_id.eq.${tenantId}`,
@@ -175,7 +177,7 @@ async function syncTenantPendencias(
 
     const fid = String((child as { id: string }).id || "").trim();
     if (!fid) continue;
-    if (!childEligibleForDueMonth(child, dueStr, dia)) continue;
+    if (!childCanGenerateMonthly(child, dueStr, dia)) continue;
     if (await hasPendingThisMonth(sb, fid, monthStart, monthEnd)) continue;
     if (await hasPaidThisMonth(sb, fid, monthStart, monthEnd)) continue;
 

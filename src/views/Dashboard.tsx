@@ -73,7 +73,6 @@ import {
 import { resolveTenantIdForFinance } from '../lib/tenantCache';
 import { authFetch, ensureFreshAccessToken } from '../lib/authenticatedFetch';
 import { ROUTES } from '../lib/routes';
-import { notifySessionExpired } from '../lib/supabase';
 import { excludeObrigacaoEvents } from '../lib/calendarEventFilters';
 
 import { loadStandardDashboardCore, mergeStandardDashboard } from '../lib/standardDashboardLoad';
@@ -102,8 +101,8 @@ function bundleHasMeaningfulData(bundle: DashboardBundle | null | undefined): bo
 
 async function parseApiJson<T>(response: Response, empty: T): Promise<T> {
   if (response.status === 401) {
-    notifySessionExpired('dashboard_api_401');
-    throw new Error(SESSION_EXPIRED_ERR);
+    console.warn('[Dashboard] API retornou 401 (recurso protegido ou sem permissão)');
+    return empty;
   }
   if (!response.ok) return empty;
   return response.json() as Promise<T>;
@@ -173,6 +172,7 @@ type DashboardBundle = {
     lowStock: number;
     outOfStock: number;
     whatsappFailed: number;
+    whatsappBlocked?: boolean;
   };
 };
 
@@ -257,20 +257,10 @@ async function fetchDashboardFinanceBundle(
         )}&userRole=${encodeURIComponent(userRole || '')}`
       ).then((r) => readJson<{ data?: any[] }>(r, { data: [] })),
       !loadLegacyCore ? Promise.resolve(core?.transactions || { data: [] }) : authFetch(txUrl).then(async (r) => {
-        if (r.status === 401) {
-          const errText = await r.text().catch(() => '');
-          console.error('[Dashboard] /api/transactions', r.status, errText);
-          notifySessionExpired('dashboard_transactions_401');
-          throw new Error(SESSION_EXPIRED_ERR);
-        }
         if (!r.ok) {
           const errText = await r.text().catch(() => '');
-          console.error('[Dashboard] /api/transactions', r.status, errText);
-          if (r.status === 401) {
-            notifySessionExpired('dashboard_transactions_401');
-            throw new Error(SESSION_EXPIRED_ERR);
-          }
-          throw new Error(DASHBOARD_FETCH_ERR);
+          console.warn('[Dashboard] /api/transactions', r.status, errText);
+          return { data: [] };
         }
         return r.json() as Promise<{ data?: any[] }>;
       }),
@@ -427,11 +417,22 @@ async function fetchDashboardFinanceBundle(
     });
     const inventoryRows = (inventoryRes.data || []) as any[];
     const lowStockRows = inventoryRows.filter((item) => Number(item?.quantidade_atual) <= Number(item?.quantidade_minima));
-    const whatsappRows = (whatsappLogsRes.logs || []) as any[];
-    const whatsappFailed = whatsappRows.filter((log) => {
-      const status = String(log?.status || '').trim().toLowerCase();
-      return status === 'failed' || status === 'falha' || status === 'partial' || status === 'parcial';
-    }).length;
+    const whatsappRows = ((whatsappLogsRes as any)?.logs || []) as any[];
+    const isWhatsAppBlocked = Boolean(
+      (whatsappLogsRes as any)?.maintenance ||
+      (whatsappLogsRes as any)?.metaBlocked ||
+      whatsappRows.some((log) => {
+        const err = String(log?.error || log?.error_message || '').toLowerCase();
+        const code = String(log?.error_code || '');
+        return code === '131031' || err.includes('payment') || err.includes('restricted') || err.includes('manutenção') || err.includes('manutencao') || err.includes('meta');
+      })
+    );
+    const whatsappFailed = isWhatsAppBlocked
+      ? 0
+      : whatsappRows.filter((log) => {
+          const status = String(log?.status || '').trim().toLowerCase();
+          return status === 'failed' || status === 'falha' || status === 'partial' || status === 'parcial';
+        }).length;
 
     return {
       transactions: normalized,
@@ -453,6 +454,7 @@ async function fetchDashboardFinanceBundle(
         lowStock: lowStockRows.length,
         outOfStock: lowStockRows.filter((item) => Number(item?.quantidade_atual) <= 0).length,
         whatsappFailed,
+        whatsappBlocked: isWhatsAppBlocked,
       },
     };
   } catch (e) {
@@ -1186,15 +1188,15 @@ export default function Dashboard({ setActiveTab, user, userRole = 'admin', tena
           },
           {
             label: 'WhatsApp',
-            value: !secondaryReady ? '—' : attention.whatsappFailed > 0 ? String(attention.whatsappFailed) : 'Conectado',
-            detail: !secondaryReady ? (secondaryLoading ? 'Carregando histórico' : 'Histórico indisponível') : attention.whatsappFailed > 0 ? 'Envios para revisar' : 'Últimos envios sem falha',
+            value: !secondaryReady ? '—' : attention.whatsappBlocked ? 'Desconectado' : attention.whatsappFailed > 0 ? String(attention.whatsappFailed) : 'Conectado',
+            detail: !secondaryReady ? (secondaryLoading ? 'Carregando histórico' : 'Histórico indisponível') : attention.whatsappBlocked ? 'temporariamente' : attention.whatsappFailed > 0 ? 'Envios para revisar' : 'Últimos envios sem falha',
             icon: MessageCircle,
             tab: 'settings',
-            tone: attention.whatsappFailed > 0 ? 'warning' : 'whatsapp',
-            status: !secondaryReady ? 'Aguarde' : attention.whatsappFailed > 0 ? 'Revisar agora' : '100% online',
+            tone: attention.whatsappBlocked ? 'warning' : attention.whatsappFailed > 0 ? 'warning' : 'whatsapp',
+            status: !secondaryReady ? 'Aguarde' : attention.whatsappBlocked ? 'temporariamente' : attention.whatsappFailed > 0 ? 'Revisar agora' : '100% online',
             footerLeft: 'Linha oficial Meta',
-            footerRight: 'Avisos e lembretes',
-            healthy: secondaryReady && attention.whatsappFailed === 0,
+            footerRight: attention.whatsappBlocked ? 'Manutenção da Meta' : 'Avisos e lembretes',
+            healthy: secondaryReady && !attention.whatsappBlocked && attention.whatsappFailed === 0,
           },
         ].map((metric) => {
           const Icon = metric.icon;
@@ -1379,15 +1381,23 @@ export default function Dashboard({ setActiveTab, user, userRole = 'admin', tena
                       tone: 'gold',
                     }
                   : null,
-                attention.whatsappFailed > 0
+                attention.whatsappBlocked
                   ? {
-                      label: `${attention.whatsappFailed} envio${attention.whatsappFailed === 1 ? '' : 's'} de WhatsApp com falha`,
-                      detail: 'Confira o destinatário e o status no histórico de envios',
+                      label: 'WhatsApp desconectado temporariamente',
+                      detail: 'Manutenção da Meta no número de disparos.',
                       tab: 'settings',
-                      status: 'Revisar',
+                      status: 'Temporariamente',
                       tone: 'terra',
                     }
-                  : null,
+                  : attention.whatsappFailed > 0
+                    ? {
+                        label: `${attention.whatsappFailed} envio${attention.whatsappFailed === 1 ? '' : 's'} de WhatsApp com falha`,
+                        detail: 'Confira o destinatário e o status no histórico de envios',
+                        tab: 'settings',
+                        status: 'Revisar',
+                        tone: 'terra',
+                      }
+                    : null,
                 attention.obligationsPending > 0
                   ? {
                       label: `${attention.obligationsPending} obrigação${attention.obligationsPending === 1 ? '' : 'ões'} pendente${attention.obligationsPending === 1 ? '' : 's'}`,

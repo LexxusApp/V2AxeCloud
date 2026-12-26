@@ -1,5 +1,8 @@
+import {assertTenantDispatchAllowed} from './tenantDispatchPolicy.js';
+import {deferNightOutbound,type DeferredDelivery} from './nightOutbound.js';
 import type { MetaTemplateComponent } from "../../src/services/evolution.service.js";
 import {
+  getWhatsAppDeliveryTrackingClient,
   acceptWhatsAppDelivery,
   beginWhatsAppDelivery,
   failWhatsAppDelivery,
@@ -40,9 +43,14 @@ export async function sendMetaCloudTemplate(
   language: string,
   components: MetaTemplateComponent[],
   tracking: WhatsAppDeliveryContext = {},
-): Promise<{ messageId?: string; deliveryId?: string }> {
+  options: { sensitive?: boolean } = {},
+): Promise<{ messageId?: string; deliveryId?: string; recipientWaId?: string } | DeferredDelivery> {
   const to = String(phoneDigits).replace(/\D/g, "");
   if (!to) throw new Error("Número inválido para envio WhatsApp.");
+  const policyDb=getWhatsAppDeliveryTrackingClient();
+  if(tracking.tenantId){if(!policyDb)throw Error('Preferências dos disparos indisponíveis');await assertTenantDispatchAllowed(policyDb,tracking.tenantId,String(tracking.metadata?.tipo||tracking.source||(typeof templateName==='string'?templateName:'')));}
+  const deferred=await deferNightOutbound({kind:'meta_template',recipient:to,payload:{templateName,language,components},tracking,template:templateName},policyDb||undefined);
+  if(deferred)return deferred;
   const tracked = await beginWhatsAppDelivery({
     ...tracking,
     source: inferTemplateSource(templateName, tracking.source),
@@ -50,9 +58,11 @@ export async function sendMetaCloudTemplate(
     messageKind: "template",
     templateName,
     templateLanguage: language,
-    requestPayload: { templateName, language, components },
+    requestPayload: options.sensitive
+      ? { redacted: true, reason: "sensitive_template", templateName, language }
+      : { templateName, language, components },
   });
-  if(tracked?.duplicate){
+  if (tracked?.duplicate) {
     if(tracked.externalId)return {messageId:tracked.externalId,deliveryId:tracked.id};
     throw Object.assign(Error('Este envio já foi solicitado. Confira o histórico antes de repetir.'),{code:'WA_SEND_IN_PROGRESS',statusCode:409});
   }
@@ -72,7 +82,11 @@ export async function sendMetaCloudTemplate(
     type: "template",
     template: { name: templateName, language: { code: language }, components },
   };
+  // A DB/pacing wait may have crossed 22:00 after the first gate.
+  const finalDeferred=await deferNightOutbound({kind:'meta_template',recipient:to,payload:{templateName,language,components},tracking,template:templateName},policyDb||undefined);
+  if(finalDeferred)return finalDeferred;
   const res = await fetch(url, {
+    signal: AbortSignal.timeout(20_000),
     method: "POST",
     headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
     body: JSON.stringify(body),
@@ -83,34 +97,40 @@ export async function sendMetaCloudTemplate(
       data && typeof data === "object" && "error" in data
         ? String((data as { error?: { message?: string } }).error?.message || JSON.stringify(data))
         : `Falha Meta Cloud (${res.status})`;
-    const error = new Error(message);
-    await failWhatsAppDelivery(tracked?.id, error, {
-      httpStatus: res.status,
-      meta: data as Record<string, unknown>,
-    });
+    const error = new Error(options.sensitive ? `Falha no envio de autenticação (${res.status})` : message) as Error & {httpStatus?:number;metaCode?:number};
+    error.httpStatus=res.status;
+    const metaError=(data as {error?:{code?:number}})?.error;
+    if(typeof metaError?.code==='number')error.metaCode=metaError.code;
+    await failWhatsAppDelivery(tracked?.id, error, options.sensitive ? {httpStatus:res.status,redacted:true} : {httpStatus:res.status,meta:data as Record<string,unknown>});
     throw error;
   }
   const messageId =
     data && typeof data === "object" && Array.isArray((data as { messages?: Array<{ id?: string }> }).messages)
       ? String((data as { messages: Array<{ id?: string }> }).messages[0]?.id || "")
       : undefined;
-  await acceptWhatsAppDelivery(tracked?.id, messageId, {
-    httpStatus: res.status,
-    meta: data as Record<string, unknown>,
-  });
-  return { messageId: messageId || undefined, deliveryId: tracked?.id };
+  await acceptWhatsAppDelivery(tracked?.id, messageId, options.sensitive
+    ? { httpStatus: res.status, redacted: true }
+    : { httpStatus: res.status, meta: data as Record<string, unknown> });
+  const contacts=(data as {contacts?:Array<{input?:string;wa_id?:string}>})?.contacts;
+  const contact=Array.isArray(contacts)?contacts.find(c=>String(c.input||'').replace(/\D/g,'')===to):undefined;
+  const recipientWaId=/^\d{8,15}$/.test(String(contact?.wa_id||''))?String(contact!.wa_id):undefined;
+  return { messageId: messageId || undefined, deliveryId: tracked?.id,recipientWaId };
 }
 /** Mensagem de texto livre (sessão 24h ou janela aberta pelo destinatário). */
 export async function sendMetaCloudText(
   phoneDigits: string,
   text: string,
   tracking: WhatsAppDeliveryContext = {},
-): Promise<{ messageId?: string; deliveryId?: string }> {
+): Promise<{ messageId?: string; deliveryId?: string } | DeferredDelivery> {
   const to = String(phoneDigits).replace(/\D/g, "");
   if (!to) throw new Error("Número inválido para envio WhatsApp.");
   const bodyText = String(text || "").trim();
   if (!bodyText) throw new Error("Mensagem vazia para envio WhatsApp.");
 
+  const policyDb=getWhatsAppDeliveryTrackingClient();
+  if(tracking.tenantId){if(!policyDb)throw Error('Preferências dos disparos indisponíveis');await assertTenantDispatchAllowed(policyDb,tracking.tenantId,String(tracking.metadata?.tipo||tracking.source||''));}
+  const deferred=await deferNightOutbound({kind:'meta_text',recipient:to,payload:{text:bodyText},tracking},policyDb||undefined);
+  if(deferred)return deferred;
   const tracked = await beginWhatsAppDelivery({
     ...tracking,
     source: tracking.source || "meta_text",
@@ -118,7 +138,7 @@ export async function sendMetaCloudText(
     messageKind: "text",
     requestPayload: { text: bodyText.slice(0, 4096) },
   });
-  if(tracked?.duplicate){
+  if (tracked?.duplicate) {
     if(tracked.externalId)return {messageId:tracked.externalId,deliveryId:tracked.id};
     throw Object.assign(Error('Este envio já foi solicitado. Confira o histórico antes de repetir.'),{code:'WA_SEND_IN_PROGRESS',statusCode:409});
   }
@@ -138,7 +158,10 @@ export async function sendMetaCloudText(
     type: "text",
     text: { body: bodyText.slice(0, 4096), preview_url: false },
   };
+  const finalDeferred=await deferNightOutbound({kind:'meta_text',recipient:to,payload:{text:bodyText},tracking},policyDb||undefined);
+  if(finalDeferred)return finalDeferred;
   const res = await fetch(url, {
+    signal: AbortSignal.timeout(20_000),
     method: "POST",
     headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
     body: JSON.stringify(body),
@@ -150,8 +173,7 @@ export async function sendMetaCloudText(
         ? (data as { error?: { message?: string; code?: number } }).error
         : undefined;
     const message = String(errObj?.message || JSON.stringify(data) || `Falha Meta Cloud (${res.status})`);
-    const error = new Error(message) as Error & { metaCode?: number; httpStatus?: number };
-    error.httpStatus=res.status;
+    const error = new Error(message) as Error & { metaCode?: number };
     if (typeof errObj?.code === "number") error.metaCode = errObj.code;
     await failWhatsAppDelivery(tracked?.id, error, {
       httpStatus: res.status,

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   fetchPlansCatalog,
   premiumDisplayFromCatalog,
@@ -7,26 +7,43 @@ import {
 } from '../lib/plansDisplay';
 
 type Options = {
+  tenantId?: string;
   /** Adia fetch de /api/plans para depois do idle — melhora FCP/LCP na landing. */
   defer?: boolean;
 };
 
 export function usePlansCatalog(options?: Options) {
+  const tenantId = options?.tenantId;
   const defer = options?.defer ?? false;
-  const [plans, setPlans] = useState<PlansCatalogClient>({});
+  const [result, setResult] = useState<{ key?: string; plans: PlansCatalogClient }>({ plans: {} });
+  const plans = result.key === tenantId ? result.plans : {};
   const [loading, setLoading] = useState(!defer);
 
+  const sequence = useRef(0);
   const refresh = useCallback(async () => {
+    const request = ++sequence.current;
+    if (tenantId === '') {
+      setLoading(true);
+      return;
+    }
     setLoading(true);
     try {
-      const catalog = await fetchPlansCatalog();
-      setPlans(catalog);
+      if (tenantId === undefined) {
+        const plans = await fetchPlansCatalog();
+        if (sequence.current === request) setResult({ plans });
+      } else {
+        const { authFetch } = await import('../lib/authenticatedFetch');
+        const res = await authFetch('/api/v1/checkout/efi/plans?tenantId=' + encodeURIComponent(tenantId), { cache: 'no-store' });
+        if (!res.ok) throw new Error('Preço indisponível');
+        const { plans } = await res.json();
+        if (sequence.current === request) setResult({ key: tenantId, plans });
+      }
     } catch {
-      setPlans({});
+      if (sequence.current === request) setResult({ key: tenantId, plans: {} });
     } finally {
-      setLoading(false);
+      if (sequence.current === request) setLoading(false);
     }
-  }, []);
+  }, [tenantId]);
 
   useEffect(() => {
     if (!defer) {
@@ -56,7 +73,10 @@ export function usePlansCatalog(options?: Options) {
 
   const premium = useMemo(() => premiumDisplayFromCatalog(plans), [plans]);
 
-  return { plans, loading, refresh, premium };
+  const ready = tenantId === undefined || !!plans.premium?.price_cents;
+  return { plans, loading, refresh, premium: ready ? premium : {
+    ...premium, label: loading ? '…' : 'Valor indisponível', annualLabel: loading ? '…' : 'Valor indisponível',
+  } };
 }
 
 export type { PlansCatalogClient, PremiumDisplayPrice };

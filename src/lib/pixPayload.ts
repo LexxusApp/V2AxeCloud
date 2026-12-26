@@ -1,3 +1,5 @@
+import { isValidCpf } from '../../lib/brCpf.js';
+
 export interface PixConfig {
   chave_pix: string;
   tipo_chave?: string;
@@ -9,6 +11,20 @@ const ascii = (text: string) => String(text || '').normalize('NFD').replace(/[\u
 const emailPattern = /^[a-z0-9.!#$'*+\/=?^_`{|}~-]+@[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/;
 const phonePattern = /^\+[1-9]\d{1,14}$/;
 const evpPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+// Receita Federal: módulo 11, caracteres ASCII menos 48 (inclusive CNPJ alfanumérico).
+function validCnpj(value: string): boolean {
+  if (!/^[A-Z0-9]{12}\d{2}$/.test(value) || /^(\d)\1+$/.test(value)) return false;
+  const digit = (base: string) => {
+    let sum = 0;
+    for (let i = base.length - 1, weight = 2; i >= 0; i--, weight = weight === 9 ? 2 : weight + 1) {
+      sum += (base.charCodeAt(i) - 48) * weight;
+    }
+    const remainder = sum % 11;
+    return remainder < 2 ? 0 : 11 - remainder;
+  };
+  return digit(value.slice(0, 12)) === Number(value[12]) && digit(value.slice(0, 13)) === Number(value[13]);
+}
 
 function inferKeyType(key: string): string {
   if (key.includes('@')) return 'email';
@@ -25,10 +41,10 @@ export function normalizePixKey(value: string, configuredType?: string): string 
   const formatted = input.replace(/[. /-]/g, '');
   switch (type) {
     case 'cpf':
-      if (/^\d{11}$/.test(formatted)) return formatted;
+      if (/^\d{11}$/.test(formatted) && isValidCpf(formatted)) return formatted;
       break;
     case 'cnpj':
-      if (/^[a-zA-Z0-9]{12}\d{2}$/.test(formatted)) return formatted.toUpperCase();
+      if (validCnpj(formatted.toUpperCase())) return formatted.toUpperCase();
       break;
     case 'celular':
     case 'telefone':
@@ -68,6 +84,30 @@ export function pixCrc16(text: string): string {
     for (let bit = 0; bit < 8; bit++) crc = crc & 0x8000 ? (crc << 1) ^ 0x1021 : crc << 1;
   }
   return (crc & 0xffff).toString(16).toUpperCase().padStart(4, '0');
+}
+
+/** Validate a bank-supplied BR Code before presenting or copying it. */
+export function assertPixPayload(payload: string, expectedValue?: number): void {
+  const invalid = () => { throw Error('O código Pix não passou na validação. Atualize os dados do pagamento.'); };
+  if (typeof payload !== 'string' || !/^[\x20-\x7e]+$/.test(payload) || !/6304[0-9A-Fa-f]{4}$/.test(payload)
+    || pixCrc16(payload.slice(0,-4)) !== payload.slice(-4).toUpperCase()) invalid();
+  const read = (text:string):Record<string,string> => {
+    const fields:Record<string,string> = {};
+    for (let index=0;index<text.length;) {
+      const id=text.slice(index,index+2),length=text.slice(index+2,index+4);
+      if (!/^\d{2}$/.test(id) || !/^\d{2}$/.test(length) || Number(length)===0 || fields[id]!==undefined) invalid();
+      const end=index+4+Number(length);
+      if (end>text.length) invalid();
+      fields[id]=text.slice(index+4,end);index=end;
+    }
+    return fields;
+  };
+  const fields=read(payload);
+  if (fields['00']!=='01' || fields['53']!=='986' || fields['58']!=='BR') invalid();
+  const accounts=Object.entries(fields).filter(([id])=>Number(id)>=26&&Number(id)<=51).map(([,v])=>read(v));
+  if (!accounts.some(account=>account['00']?.toLowerCase()==='br.gov.bcb.pix' && (account['01'] || account['25']))) invalid();
+  if (fields['54']!==undefined && (!/^\d+(?:\.\d{1,2})?$/.test(fields['54']) || fields['54'].length>13 || Number(fields['54'])<=0
+    || expectedValue!==undefined && Number(fields['54'])!==Number(expectedValue.toFixed(2)))) invalid();
 }
 
 /** Static BR Code, BCB Manual de Padrões para Iniciação do Pix, §2.6. */

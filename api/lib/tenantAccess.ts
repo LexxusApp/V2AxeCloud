@@ -4,6 +4,7 @@ import { resolveFilhoRowIdForFinance } from "./resolveFilhoRowIdForFinance.js";
 import { digitsOnlyCpf, isValidFilhoCpfCadastro } from "../../lib/brCpf.js";
 import { normalizeBrWhatsAppNational } from "../../src/lib/whatsappPhone.js";
 import { readActiveDelegation } from './delegatedAccess.js';
+import { grantAllows } from '../../lib/delegatedPolicy.js';
 
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -78,12 +79,16 @@ async function filhoHouseRefsById(
 
 async function loadFilhoHouseRefs(
   supabaseAdmin: SupabaseClient,
-  user: { id: string; email?: string | null }
+  user: { id: string; email?: string | null },
+  requestedTenantId?: string
 ): Promise<FilhoHouseRefs | null> {
-  const { data: child } = await supabaseAdmin
+  const target = normalizeQueryTenantId(requestedTenantId);
+  const canonical = target ? await resolveLeaderId(supabaseAdmin,target) : "";
+  const scoped = (query: any) => target ? query.or([target,canonical].flatMap(id=>[`tenant_id.eq.${id}`,`lider_id.eq.${id}`]).join(",")) : query;
+  const { data: child } = await scoped(supabaseAdmin
     .from("filhos_de_santo")
     .select("id, user_id, lider_id, tenant_id")
-    .eq("user_id", user.id)
+    .eq("user_id", user.id))
     .maybeSingle();
   if (child) return child;
 
@@ -91,21 +96,24 @@ async function loadFilhoHouseRefs(
   const shadowF = email.match(SHADOW_EMAIL_F);
   if (shadowF?.[1]) {
     const byShadow = await filhoHouseRefsById(supabaseAdmin, shadowF[1]);
-    if (byShadow) return byShadow;
+    if (byShadow && byShadow.user_id===user.id && (!target || await filhoCanAccessTenant(supabaseAdmin,byShadow,target))) return byShadow;
   }
   const shadowFilho = email.match(SHADOW_EMAIL_FILHO);
   if (shadowFilho?.[1]) {
     const byShadow = await filhoHouseRefsById(supabaseAdmin, shadowFilho[1]);
-    if (byShadow) return byShadow;
+    if (byShadow && byShadow.user_id===user.id && (!target || await filhoCanAccessTenant(supabaseAdmin,byShadow,target))) return byShadow;
   }
 
   if (email && !SHADOW_EMAIL_F.test(email) && !SHADOW_EMAIL_FILHO.test(email)) {
-    const { data: byEmail } = await supabaseAdmin
+    const { data: byEmail } = await scoped(supabaseAdmin
       .from("filhos_de_santo")
       .select("id, user_id, lider_id, tenant_id")
-      .eq("email", email)
+      .eq("email", email))
       .maybeSingle();
-    if (byEmail) return byEmail;
+    if (byEmail && byEmail.user_id===user.id) {
+      if (byEmail.lider_id === user.id) return null;
+      return byEmail;
+    }
   }
 
   return null;
@@ -114,15 +122,16 @@ async function loadFilhoHouseRefs(
 /** Resolve vínculo do filho (user_id, e-mail real ou sombra) com fallback ao Auth Admin. */
 export async function resolveFilhoHouseRefs(
   supabaseAdmin: SupabaseClient,
-  user: { id: string; email?: string | null }
+  user: { id: string; email?: string | null },
+  requestedTenantId?: string
 ): Promise<FilhoHouseRefs | null> {
-  let refs = await loadFilhoHouseRefs(supabaseAdmin, user);
+  let refs = await loadFilhoHouseRefs(supabaseAdmin, user, requestedTenantId);
   if (refs || user.email) return refs;
   try {
     const { data } = await supabaseAdmin.auth.admin.getUserById(user.id);
     const email = data?.user?.email;
     if (!email) return null;
-    return loadFilhoHouseRefs(supabaseAdmin, { id: user.id, email });
+    return loadFilhoHouseRefs(supabaseAdmin, { id: user.id, email }, requestedTenantId);
   } catch {
     return null;
   }
@@ -150,23 +159,34 @@ export async function resolveTenantAccessForUser(
   userId: string,
   userEmail?: string | null
 ): Promise<{ tenantId: string; isGlobalAdmin: boolean; role: "admin" | "filho" }> {
+  const { data: profile } = await supabaseAdmin
+    .from("perfil_lider")
+    .select("id, tenant_id, is_admin_global, nome_terreiro")
+    .eq("id", userId)
+    .maybeSingle();
+
+  const trustedGlobalAdmin = await isConsoleGlobalAdmin(supabaseAdmin, { id: userId, email: userEmail });
+
+  if (profile && (profile.is_admin_global || (profile.nome_terreiro && profile.nome_terreiro !== "Meu Terreiro"))) {
+    const profileTenant = String(profile?.tenant_id || profile?.id || "").trim();
+    return {
+      tenantId: profileTenant,
+      isGlobalAdmin: trustedGlobalAdmin,
+      role: "admin",
+    };
+  }
+
   const child = await resolveFilhoHouseRefs(supabaseAdmin, { id: userId, email: userEmail });
   if (child) {
     const childTenant = String(child.tenant_id || child.lider_id || "").trim();
     return { tenantId: childTenant, isGlobalAdmin: false, role: "filho" };
   }
 
-  const { data: profile } = await supabaseAdmin
-    .from("perfil_lider")
-    .select("id, tenant_id, is_admin_global")
-    .eq("id", userId)
-    .maybeSingle();
-
   const profileTenant = String(profile?.tenant_id || profile?.id || "").trim();
   if (profileTenant) {
     return {
       tenantId: profileTenant,
-      isGlobalAdmin: !!profile?.is_admin_global,
+      isGlobalAdmin: trustedGlobalAdmin,
       role: "admin",
     };
   }
@@ -180,14 +200,19 @@ export async function assertZeladorTenantAccess(
   tenantId: string
 ): Promise<boolean> {
   if (await readActiveDelegation(supabaseAdmin,userId,tenantId)) return true;
-  // A member binding wins over a stale leader profile, including shadow/email
-  // accounts. Resolve it before trusting perfil_lider (same precedence as Library).
-  if (await resolveFilhoHouseRefs(supabaseAdmin, { id: userId })) return false;
   const { data: prof } = await supabaseAdmin
     .from("perfil_lider")
-    .select("id, tenant_id")
+    .select("id, tenant_id, nome_terreiro")
     .eq("id", userId)
     .maybeSingle();
+
+  if (prof && prof.nome_terreiro && prof.nome_terreiro !== "Meu Terreiro") {
+    const a = await resolveLeaderId(supabaseAdmin, tenantId);
+    const b = await resolveLeaderId(supabaseAdmin, String(prof.tenant_id || prof.id));
+    if (a === b) return true;
+  }
+
+  if (await resolveFilhoHouseRefs(supabaseAdmin, { id: userId })) return false;
   if (!prof) return false;
   const a = await resolveLeaderId(supabaseAdmin, tenantId);
   const b = await resolveLeaderId(supabaseAdmin, String(prof.tenant_id || prof.id));
@@ -224,8 +249,20 @@ export async function assertUserCanAccessTenant(
 
   if (await isConsoleGlobalAdmin(supabaseAdmin, user)) return true;
 
+  const { data: profile } = await supabaseAdmin
+    .from("perfil_lider")
+    .select("id, tenant_id, is_admin_global, nome_terreiro")
+    .eq("id", user.id)
+    .maybeSingle();
+
+  if (profile && (profile.is_admin_global || (profile.nome_terreiro && profile.nome_terreiro !== "Meu Terreiro"))) {
+    const leaderId = await resolveLeaderId(supabaseAdmin, tid);
+    const profTenant = await resolveLeaderId(supabaseAdmin, String(profile.tenant_id || profile.id));
+    if (leaderId === profTenant) return true;
+  }
+
   // Filho tem prioridade — shadow users podem ter perfil_lider fantasma ("Meu Terreiro").
-  const child = await resolveFilhoHouseRefs(supabaseAdmin, user);
+  const child = await resolveFilhoHouseRefs(supabaseAdmin, user,tid===user.id?undefined:tid);
   if (child) {
     // Cache legado do login às vezes grava o auth user id do filho como tenantId.
     if (tid === String(user.id || "").trim()) {
@@ -235,11 +272,11 @@ export async function assertUserCanAccessTenant(
     return filhoCanAccessTenant(supabaseAdmin, child, tid);
   }
 
-  const { data: profile } = await supabaseAdmin
-    .from("perfil_lider")
-    .select("id, tenant_id, is_admin_global")
-    .eq("id", user.id)
-    .maybeSingle();
+  // A scoped miss must not revive a stale leader profile for a member.
+  const { data: anyMember, error: memberError } = await supabaseAdmin
+    .from("filhos_de_santo").select("id").eq("user_id", user.id).limit(1).maybeSingle();
+  if (memberError) throw memberError;
+  if (anyMember || await resolveFilhoHouseRefs(supabaseAdmin, user)) return false;
 
   if (profile) {
     const requested = await resolveLeaderId(supabaseAdmin, tid);
@@ -338,6 +375,7 @@ export const ALLOWED_CHILD_UPDATE_FIELDS = new Set([
   "bloquear_fiado_loja",
   "display_birthday",
   "receive_birthday_greetings",
+  "mensalidade_isento",
 ]);
 
 const CHILD_DATE_FIELDS = new Set(["data_nascimento", "data_entrada", "data_feitura"]);
@@ -357,6 +395,10 @@ export function normalizeChildPayload(body: Record<string, unknown>): Record<str
   for (const [key, value] of Object.entries(raw)) {
     if (!ALLOWED_CHILD_UPDATE_FIELDS.has(key)) continue;
 
+    if (key === 'mensalidade_isento') {
+      if (typeof value !== 'boolean') throw Object.assign(new Error('Selecione mensalidade ativa ou isento.'), {statusCode:400});
+      out[key] = value; continue;
+    }
     if (key === 'display_birthday' || key === 'receive_birthday_greetings') {
       if(typeof value !== 'boolean')throw Object.assign(new Error('Preferência de aniversário inválida.'),{statusCode:400});
       out[key]=value;continue;
@@ -393,7 +435,7 @@ export function normalizeChildPayload(body: Record<string, unknown>): Record<str
         continue;
       }
       try {
-        out[key] = normalizeBrWhatsAppNational(digits);
+        out[key] = normalizeBrWhatsAppNational(value);
       } catch (err) {
         throw Object.assign(
           new Error(err instanceof Error ? err.message : "WhatsApp inválido."),
@@ -450,7 +492,7 @@ export function pickAllowedChildFields(body: Record<string, unknown>): Record<st
 const OBRIGACAO_PDF_PATH_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\/obrigacoes\/[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\/.+/i;
 
-/** Valida acesso a PDFs privados de obrigação (zelador do tenant ou o próprio filho). */
+/** Valida acesso de gestão por Giras ou leitura pessoal do próprio filho. */
 export async function assertObrigacaoPdfStorageAccess(
   supabaseAdmin: SupabaseClient,
   user: { id: string; email?: string | null },
@@ -467,15 +509,18 @@ export async function assertObrigacaoPdfStorageAccess(
   const pathChildId = childIdMatch?.[1];
   if (!pathChildId || !isValidUuid(pathChildId)) return false;
 
-  if (await assertZeladorTenantAccess(supabaseAdmin, user.id, tid)) return true;
+  const delegation=await readActiveDelegation(supabaseAdmin,user.id,tid);
+  if(delegation&&grantAllows(delegation.permissoes,'giras','visualizar'))return true;
+  if(!delegation&&await assertZeladorTenantAccess(supabaseAdmin,user.id,tid))return true;
 
-  const filhoId = await resolveFilhoRowIdForFinance(supabaseAdmin, {
-    jwtUserId: user.id,
-    jwtEmail: user.email,
-  });
-  if (!filhoId || filhoId !== pathChildId) return false;
-
-  const filhoRefs = await resolveFilhoHouseRefs(supabaseAdmin, user);
-  if (!filhoRefs) return false;
-  return filhoCanAccessTenant(supabaseAdmin, filhoRefs, tid);
+  const {data:linkedChild,error:linkedChildError}=await supabaseAdmin.from('filhos_de_santo').select('user_id,tenant_id,lider_id,status').eq('id',pathChildId).maybeSingle();
+  if(linkedChildError)throw linkedChildError;
+  if(!linkedChild||!['ativo','active'].includes(String(linkedChild.status||'').trim().toLowerCase()))return false;
+  if(linkedChild.user_id) {
+    if(linkedChild.user_id!==user.id)return false;
+  } else {
+    const legacyId=await resolveFilhoRowIdForFinance(supabaseAdmin,{jwtUserId:user.id,jwtEmail:user.email});
+    if(legacyId!==pathChildId)return false;
+  }
+  return filhoCanAccessTenant(supabaseAdmin, linkedChild, tid);
 }

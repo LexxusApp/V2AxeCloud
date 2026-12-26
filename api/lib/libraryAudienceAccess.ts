@@ -6,11 +6,11 @@ import { libraryStoragePath } from '../../lib/libraryStoragePath.js';
 import {readActiveDelegation} from './delegatedAccess.js';
 import {grantAllows} from '../../lib/delegatedPolicy.js';
 
-export async function resolveLibraryReader(sb: SupabaseClient, user: { id: string; email?: string | null }, tenantId: string, management=false): Promise<LibraryReader> {
+export async function resolveLibraryReader(sb: SupabaseClient, user: { id: string; email?: string | null }, tenantId: string, management=false, level: "visualizar" | "gerenciar" = "visualizar"): Promise<LibraryReader> {
   if (await isConsoleGlobalAdmin(sb, user)) return { manager: true, memberId: null };
   if(management){
     const delegation=await readActiveDelegation(sb,user.id,tenantId);
-    if(delegation&&grantAllows(delegation.permissoes,'library','visualizar'))return {manager:true,memberId:null};
+    if(delegation&&grantAllows(delegation.permissoes,'library',level))return {manager:true,memberId:null};
   }
   // A shadow member must never inherit management from a stale leader profile.
   const child = await resolveFilhoHouseRefs(sb, user);
@@ -26,7 +26,7 @@ export async function validateLibraryRecipients(sb: SupabaseClient, tenantId: st
   if (!data || data.length !== audience.destinatarios!.length) throw Error('Um dos destinatários não está cadastrado nesta casa.');
   const house = await resolveLeaderId(sb, tenantId);
   for (const child of data) {
-    const childHouse = String(child.lider_id || child.tenant_id || '');
+    const childHouse = String(child.tenant_id || child.lider_id || '');
     if (!childHouse || await resolveLeaderId(sb, childHouse) !== house) throw Error('Um dos destinatários não pertence a esta casa.');
   }
   return audience;

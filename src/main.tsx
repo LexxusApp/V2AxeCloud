@@ -1,3 +1,4 @@
+import {MemberSessionBoundary} from './components/MemberSessionBoundary';
 import {StrictMode} from 'react';
 import {createRoot} from 'react-dom/client';
 import { MotionConfig } from 'framer-motion';
@@ -148,7 +149,7 @@ function bootstrapApp() {
         <AppErrorBoundary>
           <PwaUpdateBanner />
           <EmergencyReloadBeacon />
-          <AppRouter />
+          <MemberSessionBoundary><AppRouter /></MemberSessionBoundary>
           <GoogleAnalytics />
         </AppErrorBoundary>
       </MotionConfig>

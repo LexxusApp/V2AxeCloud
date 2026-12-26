@@ -1,3 +1,4 @@
+import { standardMonthlyCents } from "../../lib/planPricing.js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { PLAN_PRICE_STANDARD_CENTS, PLAN_PRICE_STANDARD_REAIS } from "../../lib/planPricing.js";
 import { loadGlobalSettingPayload, saveGlobalSettingPayload } from "./globalSettings.js";
@@ -30,7 +31,7 @@ export const PLANS_CATALOG_DEFAULT: Record<PlanCatalogKey, PlanCatalogEntry> = {
   premium: {
     name: "Premium",
     price: PLAN_PRICE_STANDARD_REAIS,
-    annual_price: PLAN_PRICE_STANDARD_REAIS * 10,
+    annual_price: 699,
     description: "Gestão espiritual e financeira completa para o seu terreiro. Plano renovável.",
   },
   vita: {
@@ -188,7 +189,8 @@ export async function loadPlansCatalog(
   supabaseAdmin: SupabaseClient
 ): Promise<Record<PlanCatalogKey, PlanCatalogEntry>> {
   const loaded = await loadPlansCatalogWithMeta(supabaseAdmin);
-  return loaded.plans;
+  const price_cents = standardMonthlyCents(new Date().toISOString());
+  return { ...loaded.plans, premium: { ...loaded.plans.premium, price_cents, price: price_cents / 100 } };
 }
 
 export async function loadPlansCatalogWithMeta(
@@ -217,22 +219,9 @@ export async function savePlansCatalog(
   await saveGlobalSettingPayload(supabaseAdmin, "plans", plans);
 }
 
-/**
- * Valor em centavos para cobrança EFI (Pix/cartão) do plano Premium.
- * Ordem: global_settings.plans (premium.price / premium.price_cents) → EFI_PREMIUM_AMOUNT_CENTS → R$ 5,00.
- */
-export async function resolvePremiumAmountCents(supabaseAdmin: SupabaseClient): Promise<number> {
-  const raw = await loadGlobalSettingPayload(supabaseAdmin, "plans");
-  const fromDb = extractPremiumAmountCentsFromPlansPayload(raw);
-  if (fromDb != null && fromDb > 0) return fromDb;
-
-  const envRaw = process.env.EFI_PREMIUM_AMOUNT_CENTS;
-  if (envRaw != null && String(envRaw).trim() !== "") {
-    const fromEnv = Number(envRaw);
-    if (Number.isFinite(fromEnv) && fromEnv > 0) return Math.round(fromEnv);
-  }
-
-  return PREMIUM_CHECKOUT_FALLBACK_CENTS;
+/** Oferta pública. Para renovações use resolveTenantPremiumAmountCents. */
+export async function resolvePremiumAmountCents(_supabaseAdmin: SupabaseClient): Promise<number> {
+  return standardMonthlyCents(new Date().toISOString());
 }
 
 export async function resolvePremiumBillingAmountCents(

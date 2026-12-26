@@ -1,4 +1,4 @@
-import {openReceiptInbox,receiptRequest,RECEIPT_UPDATED} from '../lib/receiptReviewClient';
+import {receiptRequest,RECEIPT_UPDATED} from '../lib/receiptReviewClient';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   AlertTriangle,
@@ -11,7 +11,6 @@ import {
   Flame,
   HandHeart,
   Info,
-  LifeBuoy,
   RefreshCw,
   ShoppingBag,
   Sparkles,
@@ -23,13 +22,12 @@ import { createPortal } from 'react-dom';
 import { cn } from '../lib/utils';
 import { supabase } from '../lib/supabase';
 import { authFetch } from '../lib/authenticatedFetch';
-import { openSupportTicket } from '../lib/supportNavigation';
+import { whatsappApiUrl } from '../lib/whatsappApiUrl';
 import { fetchMinhasParticipacoes } from '../lib/giraOperations';
 import { resolveStoreTenantPk } from '../lib/resolveStoreTenantPk';
 import { loadObrigacoesSeen } from '../hooks/useObrigacoesUnread';
 import { isPaidMensalidadeFinanceRow } from '../lib/mensalidadeFinanceRow';
 import { useNotificationInbox } from '../hooks/useNotificationInbox';
-import { useSupportRealtime } from '../hooks/useSupportRealtime';
 import { canonicalNotificationId, notificationDay, notificationDisplayDate, notificationInstant, formatNotificationDate, sortNotificationDates } from '../lib/notificationInbox';
 import {
   GIRA_REMINDER_FEATURE_NOTIF_ID,
@@ -42,14 +40,12 @@ export const COMPLETE_WHATSAPP_NOTIF_ID = 'account_complete_whatsapp_v1';
 
 export interface AppNotification {
   id: string;
-  type: 'birthday' | 'payment' | 'reza' | 'event' | 'obligation' | 'store' | 'wafail' | 'library' | 'system' | 'trial' | 'info' | 'support';
+  type: 'birthday' | 'payment' | 'reza' | 'event' | 'obligation' | 'store' | 'wafail' | 'library' | 'system' | 'trial' | 'info';
   title: string;
   body: string;
   read: boolean;
   created_at: string;
   dateLabel?: string;
-  ticketId?: string;
-  target?: string;
 }
 
 interface NotificationPanelProps {
@@ -76,10 +72,6 @@ const TYPE_META: Record<
   { icon: ReactNode; label: string; iconClass: string; surfaceClass: string }
 > = {
   birthday:{icon:<Sparkles className="h-4 w-4"/>,label:'Aniversário',iconClass:'text-violet-300',surfaceClass:'border-violet-400/20 bg-violet-400/10'},
-  support: {
-    icon: <LifeBuoy className="h-4 w-4" />, label: 'Suporte',
-    iconClass: 'text-emerald-300', surfaceClass: 'border-emerald-400/20 bg-emerald-400/10',
-  },
   payment: {
     icon: <CreditCard className="h-4 w-4" />,
     label: 'Mensalidade',
@@ -112,9 +104,9 @@ const TYPE_META: Record<
   },
   wafail: {
     icon: <AlertTriangle className="h-4 w-4" />,
-    label: 'Falha de envio',
-    iconClass: 'text-red-300',
-    surfaceClass: 'border-red-400/20 bg-red-400/10',
+    label: 'WhatsApp',
+    iconClass: 'text-amber-300',
+    surfaceClass: 'border-amber-400/20 bg-amber-400/10',
   },
   library: {
     icon: <BookOpen className="h-4 w-4" />,
@@ -194,30 +186,6 @@ function notificationTarget(type: AppNotification['type'], isFilho: boolean): st
 
 type RawNotification = Omit<AppNotification, 'read'>;
 
-async function loadHouseNotifications(tenantId: string): Promise<RawNotification[]> {
-  const response = await authFetch(`/api/notifications?tenantId=${encodeURIComponent(tenantId)}&limit=100`);
-  const result = await response.json();
-  if (!response.ok || !Array.isArray(result.data)) throw new Error('Não foi possível carregar os avisos da casa.');
-  return result.data.map((row: { id: string; tipo: string; mensagem: string; created_at: string }) => {
-    const confirmation = row.tipo === 'gira_presenca_confirmada';
-    const request = row.tipo === 'gira_presenca_solicitada';
-    const library = row.tipo === 'biblioteca_duvida';
-    return {
-      id: `aviso:${row.id}`,
-      type: confirmation || request ? 'event' : library ? 'library' : 'info',
-      title: confirmation ? 'Presença confirmada na gira' : request ? 'Pedido de presença na gira' : library ? 'Dúvida na biblioteca' : 'Aviso da casa',
-      body: row.mensagem || '', created_at: row.created_at,
-    };
-  });
-}
-
-async function loadSupportNotifications(): Promise<RawNotification[]> {
-  const response = await authFetch('/api/v1/support/notifications');
-  const result = await response.json();
-  if (!response.ok || !Array.isArray(result.data)) throw new Error('Não foi possível carregar os avisos do suporte.');
-  return result.data;
-}
-
 function buildTrialFollowup(tenantData: NotificationPanelProps['tenantData']): RawNotification | null {
   if (tenantData?.is_trial !== true || !tenantData.expires_at) return null;
   const expiresAt = new Date(tenantData.expires_at).getTime();
@@ -276,7 +244,7 @@ async function loadZeladorNotifications(
 ): Promise<LoadedNotifications> {
   const today = notificationDay();
 
-  const [pagamentos, rezas, giras, obrigacoes, pedidosLoja, falhasEnvio] = await Promise.allSettled([
+  const [pagamentos, rezas, giras, obrigacoes, pedidosLoja, falhasEnvio, waStatusRes] = await Promise.allSettled([
     supabase
       .from('financeiro')
       .select('id, descricao, valor, created_at, categoria, tipo, status')
@@ -324,12 +292,15 @@ async function loadZeladorNotifications(
     ),
     supabase
       .from('whatsapp_logs')
-      .select('id, tipo, telefone, created_at')
+      .select('id, tipo, telefone, created_at, error, error_message, error_code')
       .eq('tenant_id', tenantId)
       .eq('status', 'failed')
       .gte('created_at', isoDaysAgo(7))
       .order('created_at', { ascending: false })
       .limit(5),
+    authFetch(whatsappApiUrl('/whatsapp/status'), { cache: 'no-store' })
+      .then(async (r) => (r.ok ? r.json() : null))
+      .catch(() => null),
   ]);
 
   const partial = sourcesPartial([pagamentos, rezas, giras, obrigacoes, pedidosLoja, falhasEnvio]);
@@ -418,7 +389,27 @@ async function loadZeladorNotifications(
     });
   }
 
-  if (falhasEnvio.status === 'fulfilled') {
+  const waStatusData = waStatusRes?.status === 'fulfilled' ? (waStatusRes.value as any) : null;
+  const isMetaBlocked = Boolean(
+    waStatusData?.maintenance ||
+    waStatusData?.metaBlocked ||
+    waStatusData?.status === 'DISCONNECTED' ||
+    (falhasEnvio.status === 'fulfilled' && (falhasEnvio.value.data || []).some((log: any) => {
+      const err = String(log?.error || log?.error_message || '').toLowerCase();
+      const code = String(log?.error_code || '');
+      return code === '131031' || err.includes('payment') || err.includes('restricted') || err.includes('manutenção') || err.includes('manutencao') || err.includes('meta');
+    }))
+  );
+
+  if (isMetaBlocked) {
+    items.unshift({
+      id: 'meta_whatsapp_maintenance_notice',
+      type: 'wafail',
+      title: 'WhatsApp desconectado temporariamente',
+      body: 'Manutenção da Meta no número de disparos.',
+      created_at: new Date().toISOString(),
+    });
+  } else if (falhasEnvio.status === 'fulfilled') {
     (falhasEnvio.value.data || []).forEach((log) => {
       items.push({
         id: `wafail_${String(log.id)}`,
@@ -575,7 +566,6 @@ export default function NotificationPanel({
   const scope = `${userId || ''}:${tenantId || ''}`;
   const { store: inbox, snapshot: inboxState } = useNotificationInbox(userId, tenantId);
   const reloadRef = useRef<() => void>(() => {});
-  useSupportRealtime(supabase, !isFilho && tenantId ? userId : null, () => reloadRef.current());
 
   useEffect(() => {
     setRawItems([]);
@@ -610,30 +600,22 @@ export default function NotificationPanel({
     }
     let cancelled = false;
     let inFlight = false;
-    let queued = false;
-    const load = async (queueIfBusy = false) => {
-      if (cancelled) return;
-      if (inFlight) {
-        queued ||= queueIfBusy;
-        return;
-      }
+    const load = async () => {
+      if (inFlight) return;
       inFlight = true;
       setLoading(true);
       try {
-        const [base, receipts, house, support, birthdays] = await Promise.allSettled([
-          isFilho ? loadFilhoNotifications(tenantId) : loadZeladorNotifications(tenantId, userId ?? null),
+        const [base,receipts,birthdays]=await Promise.allSettled([
+          isFilho?loadFilhoNotifications(tenantId):loadZeladorNotifications(tenantId,userId??null),
           receiptRequest(`/api/v1/financial/comprovantes/eventos?tenantId=${encodeURIComponent(tenantId)}`),
-          isFilho ? Promise.resolve([]) : loadHouseNotifications(tenantId),
-          isFilho ? Promise.resolve([]) : loadSupportNotifications(),
           authFetch(`/api/v1/birthdays/inbox?tenantId=${encodeURIComponent(tenantId)}`).then(async response=>{const data=await response.json();if(!response.ok)throw Error(data.error||'Avisos indisponíveis');return data;}),
         ]);
         const result=base.status==='fulfilled'?base.value:{items:[],partial:true};
-        const items = [...result.items];
-        if (receipts.status === 'fulfilled') items.push(...(receipts.value.data || []));
-        if (house.status === 'fulfilled') items.push(...house.value);
-        if (support.status === 'fulfilled') items.push(...support.value);
-        if(birthdays.status==='fulfilled')items.push(...(birthdays.value.data||[]).map((row:any)=>({id:'birthday:'+row.id,type:'birthday' as const,title:row.title,body:row.body,created_at:row.created_at})));
-        result.partial ||= [birthdays, receipts, house, support].some(source => source.status === 'rejected');
+        const receiptItems=receipts.status==='fulfilled'?(receipts.value.data||[]):[];
+        if(receipts.status==='rejected')result.partial=true;
+        const birthdayItems=birthdays.status==='fulfilled'?(birthdays.value.data||[]).map((row:any)=>({id:'birthday:'+row.id,type:'birthday' as const,title:row.title,body:row.body,created_at:row.created_at})):[];
+        if(birthdays.status==='rejected')result.partial=true;
+        const items = [...result.items,...receiptItems,...birthdayItems];
         if (!isFilho) {
           const trialFollowup = buildTrialFollowup(tenantData);
           if (trialFollowup) items.unshift(trialFollowup);
@@ -660,26 +642,16 @@ export default function NotificationPanel({
         console.warn('[notifications] load:', error);
       } finally {
         inFlight = false;
-        if (!cancelled) {
-          setLoading(false);
-          if (queued) {
-            queued = false;
-            void load();
-          }
-        }
+        if (!cancelled) setLoading(false);
       }
     };
-    reloadRef.current = () => { void load(true); void inbox.sync(); };
+    reloadRef.current = () => { void load(); void inbox.sync(); };
     void load();
-    const interval = window.setInterval(() => { if (!document.hidden) void load(); }, 30_000);
-    const refreshOnFocus = () => void load();
-    window.addEventListener('focus', refreshOnFocus);
+    const interval = window.setInterval(() => void load(), 120_000);
     const refreshReceipt=()=>void load();window.addEventListener(RECEIPT_UPDATED,refreshReceipt);
     return () => {
       cancelled = true;
-      window.clearInterval(interval);
-      window.removeEventListener('focus', refreshOnFocus);
-      window.removeEventListener(RECEIPT_UPDATED,refreshReceipt);
+      window.clearInterval(interval);window.removeEventListener(RECEIPT_UPDATED,refreshReceipt);
     };
   }, [isFilho, tenantId, tenantData?.expires_at, tenantData?.is_trial, tenantData?.whatsapp_missing, userId, whatsappResolved, inbox, scope]);
 
@@ -723,15 +695,7 @@ export default function NotificationPanel({
       setFeatureModalOpen(true);
       return;
     }
-    if (notification.ticketId) {
-      openSupportTicket(notification.ticketId, onNavigate);
-      return;
-    }
-    if (notification.target === 'financial-mensalidades' && !isFilho) {
-      openReceiptInbox(onNavigate);
-      return;
-    }
-    onNavigate?.(notification.target || notificationTarget(notification.type, isFilho));
+    onNavigate?.(notificationTarget(notification.type, isFilho));
   };
 
   const popover = open ? (

@@ -75,7 +75,7 @@ export async function requirePilotOperationAccess(request,env,fetcher=fetch,{all
   }
   const delegatedManager=coAdmin&&canUseMemberInterface(user,{...profile,role:'filho'},member,memberOperationRolloutMode(env))
    &&(mode==='managers'||delegation.tenantId===PILOT_TENANT);
-  const manager=(isPilotManager(user,profile,mode)||delegatedManager)&&hasManagerPermission;
+  const manager=(isPilotManager(user,profile,mode,env.PILOT_SECONDARY_MANAGER_EMAIL)||delegatedManager)&&hasManagerPermission;
   const authorizedMember=allowMember&&liveMember;
   if(!manager&&!authorizedMember)throw fail('O zelador não concedeu permissão para esta operação.',403,'PILOT_PERMISSION_DENIED');
   const callerTenant=String(profile?.tenant_id||(manager?user.id:(member?.tenant_id||member?.tenantId||PILOT_TENANT))).trim().toLowerCase();

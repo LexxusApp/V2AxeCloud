@@ -11,7 +11,7 @@ import {
   ShieldCheck, X,
 } from "lucide-react";
 
-const CONTACT_URL = "https://wa.me/5511920033501?text=Ol%C3%A1%2C%20quero%20conhecer%20melhor%20o%20Ax%C3%A9Cloud.";
+import ContactDialog from "./ContactDialog";
 
 const roomNames = ["Financeiro", "Agenda", "Comunidade", "Comunicação", "Patrimônio", "Memória"];
 
@@ -127,10 +127,20 @@ function Rack() {
 }
 
 export default function Home() {
+  const [contactOpen,setContactOpen]=useState(false);
+
   const root = useRef<HTMLElement>(null);
   const [menu, setMenu] = useState(false);
   const [billing, setBilling] = useState<"monthly" | "annual">("monthly");
   const [testimonials, setTestimonials] = useState<PublicTestimonial[]>([]);
+
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("contato") !== "1") return;
+    setContactOpen(true);
+    url.searchParams.delete("contato");
+    window.history.replaceState({}, "", `${url.pathname}${url.search}${url.hash}`);
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -302,7 +312,7 @@ export default function Home() {
     <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(websiteJsonLd) }} />
     <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(softwareJsonLd) }} />
     <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(faqJsonLd) }} />
-    <div data-nosnippet style={{ display: "contents" }}><header className="cx-header"><Brand /><nav aria-label="Navegação principal"><a href="https://axecloud.com.br/sistema-de-gestao-para-terreiros">Sistema</a><a href="https://axecloud.com.br/terreiros">Terreiros</a><a href="https://axecloud.com.br/eventos">Eventos</a><a href="https://axecloud.com.br/conteudo">Conteúdo</a><a href="https://axecloud.com.br/por-que-axecloud">Comparar</a><a href="#plano">Planos</a></nav><a className="cx-header-contact" href={CONTACT_URL} target="_blank" rel="noreferrer">Fale conosco</a><a className="cx-header-login" href="/entrar">Entrar</a><a className="cx-header-cta" href="https://axecloud.com.br/register">Testar 30 dias <ArrowRight /></a><button type="button" aria-label={menu ? "Fechar menu" : "Abrir menu"} aria-expanded={menu} aria-controls="menu-principal" onClick={() => setMenu(!menu)}>{menu ? <X /> : <Menu />}</button>{menu && <div className="cx-menu" id="menu-principal" role="navigation" aria-label="Navegação móvel" onClick={() => setMenu(false)}><a href="https://axecloud.com.br/sistema-de-gestao-para-terreiros">Sistema de gestão</a><a href="https://axecloud.com.br/terreiros">Terreiros</a><a href="https://axecloud.com.br/eventos">Eventos</a><a href="https://axecloud.com.br/conteudo">Conteúdo</a><a href="https://axecloud.com.br/por-que-axecloud">Comparar opções</a><a href="#plano">Planos</a><div className="cx-menu-actions"><a className="cx-menu-login" href="/entrar">Entrar</a><a className="cx-menu-contact" href={CONTACT_URL} target="_blank" rel="noreferrer">Fale conosco</a><a className="cx-menu-trial" href="https://axecloud.com.br/register">Testar 30 dias <ArrowRight /></a></div></div>}</header></div>
+    <div data-nosnippet style={{ display: "contents" }}><header className="cx-header"><Brand /><nav aria-label="Navegação principal"><a href="https://axecloud.com.br/sistema-de-gestao-para-terreiros">Sistema</a><a href="https://axecloud.com.br/terreiros">Terreiros</a><a href="https://axecloud.com.br/eventos">Eventos</a><a href="https://axecloud.com.br/conteudo">Conteúdo</a><a href="https://axecloud.com.br/por-que-axecloud">Comparar</a><a href="#plano">Planos</a></nav><button type="button" className="cx-header-contact" onClick={()=>{setContactOpen(true);trackHomeEvent("commercial_cta_click",{ctaId:"home_contact_form",ctaLabel:"Fale conosco"});}}>Fale conosco</button><a className="cx-header-login" href="/entrar">Entrar</a><a className="cx-header-cta" href="https://axecloud.com.br/register">Testar 30 dias <ArrowRight /></a><button type="button" aria-label={menu ? "Fechar menu" : "Abrir menu"} aria-expanded={menu} aria-controls="menu-principal" onClick={() => setMenu(!menu)}>{menu ? <X /> : <Menu />}</button>{menu && <div className="cx-menu" id="menu-principal" role="navigation" aria-label="Navegação móvel" onClick={() => setMenu(false)}><a href="https://axecloud.com.br/sistema-de-gestao-para-terreiros">Sistema de gestão</a><a href="https://axecloud.com.br/terreiros">Terreiros</a><a href="https://axecloud.com.br/eventos">Eventos</a><a href="https://axecloud.com.br/conteudo">Conteúdo</a><a href="https://axecloud.com.br/por-que-axecloud">Comparar opções</a><a href="#plano">Planos</a><div className="cx-menu-actions"><a className="cx-menu-login" href="/entrar">Entrar</a><button type="button" className="cx-menu-contact" onClick={()=>setContactOpen(true)}>Fale conosco</button><a className="cx-menu-trial" href="https://axecloud.com.br/register">Testar 30 dias <ArrowRight /></a></div></div>}</header></div>
 
     <section className="cx-opening cx-conversion-hero" aria-labelledby="hero-title">
       <div className="cx-hero-architecture" aria-hidden="true"><i /><i /><span /></div>
@@ -390,5 +400,6 @@ export default function Home() {
     </section>
 
     <footer className="cx-footer"><Brand /><p>Gestão profissional para casas de Umbanda, Candomblé e Jurema.</p><nav><a href="https://axecloud.com.br/sistema-de-gestao-para-terreiros">Sistema</a><a href="https://axecloud.com.br/recursos">Recursos</a><a href="https://axecloud.com.br/terreiros">Terreiros</a><a href="https://axecloud.com.br/eventos">Eventos</a><a href="https://axecloud.com.br/conteudo">Conteúdo</a><a href="https://axecloud.com.br/privacidade">Privacidade</a><a href="https://axecloud.com.br/termos">Termos</a></nav><a href="#inicio">Voltar ao início ↑</a></footer>
+  <ContactDialog open={contactOpen} onClose={()=>setContactOpen(false)}/>
   </main>;
 }

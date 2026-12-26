@@ -58,7 +58,7 @@ function statusBadge(status: string | undefined, isLifetime: boolean, isTrial: b
 export function SettingsSubscriptionPanel({ tenantData, onRenew }: SettingsSubscriptionPanelProps) {
   const [renewError, setRenewError] = useState<string | null>(null);
   const [cancelModalOpen, setCancelModalOpen] = useState(false);
-  const { plans: plansConfig, loading: fetchingPlans } = usePlansCatalog();
+  const { plans: plansConfig, loading: fetchingPlans, refresh } = usePlansCatalog({ tenantId: String(tenantData?.tenant_id || '') });
 
   const planKey = canonicalPlanSlug(String(tenantData?.plan || ''));
   const isLifetime = isLifetimePlan(String(tenantData?.plan || ''));
@@ -90,6 +90,9 @@ export function SettingsSubscriptionPanel({ tenantData, onRenew }: SettingsSubsc
     onRenew?.(billingCycle);
   }
 
+  if (!plansConfig.premium?.price_cents) {
+    return <div role="status">{fetchingPlans ? "Consultando mensalidade…" : <>Preço indisponível. <button type="button" onClick={() => void refresh()}>Tentar novamente</button></>}</div>;
+  }
   if (fetchingPlans) {
     return (
       <div className="flex min-h-[200px] items-center justify-center rounded-2xl border border-[#1E242B] bg-[#13171D] p-8">

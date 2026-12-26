@@ -14,12 +14,14 @@ import LoginPage from '../pages/LoginPage';
 import ResetPasswordPage from '../pages/ResetPasswordPage';
 import ForgotPasswordPage from '../pages/ForgotPasswordPage';
 
+const MemberSelfRegistration = lazy(() => import('../views/MemberSelfRegistration'));
 const Register = lazy(() => import('../views/Register'));
 const Checkout = lazy(() => import('../views/Checkout'));
 const SubscriptionRenewCheckout = lazy(() => import('../views/SubscriptionRenewCheckout'));
 const DashboardPage = lazy(() => import('../pages/DashboardPage'));
 const InstrucoesUsoPage = lazy(() => import('../views/InstrucoesUsoPage'));
 const ConsulentePortalPage = lazy(() => import('../views/ConsulentePortalPage'));
+const CarePortalPage = lazy(() => import('../views/CarePortalPage'));
 const EventRsvpPage = lazy(() => import('../views/EventRsvpPage'));
 const GiraCheckInPage = lazy(() => import('../views/GiraCheckInPage'));
 const GiraSenhasPublicPage = lazy(() => import('../views/GiraSenhasPublicPage'));
@@ -89,6 +91,8 @@ function AppNotFound({ path }: { path: string }) {
 }
 
 function RoutedPage({ path }: { path: string }) {
+  if (['/entrar','/login'].includes(path) && new URLSearchParams(window.location.search).has('cadastro-membro')) return <MemberSelfRegistration/>;
+  if (/^\/consulente\/[0-9a-f-]{36}\/atendimentos\/?$/i.test(path)) return <CarePortalPage/>;
   if (path.startsWith('/widget/') && path.length > '/widget/'.length) {
     return <PortalWidgetPage />;
   }

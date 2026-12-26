@@ -328,8 +328,9 @@ export default function ChildProfile({ childId, setActiveTab, user, tenantData, 
       }
 
       // Filter out fields that might not exist in the DB yet to prevent errors
+      const { cpf: _legacyDocument, ...editableData } = editData;
       const updatePayload = {
-        ...editData,
+        ...editableData,
         quizilas: typeof editData.quizilas === 'string' ? editData.quizilas.split(',').map((q: string) => q.trim()) : editData.quizilas
       };
 

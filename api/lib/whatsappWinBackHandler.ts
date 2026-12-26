@@ -2,6 +2,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { isMetaCloudDirectConfigured, sendMetaCloudText, sendMetaCloudTemplate } from "./metaCloudSend.js";
 import { normalizeInboxPhone } from "./adminWhatsAppInbox.js";
 import { resolveEfiPixEnv, efiPixCreateImmediateCharge } from "./efiPixApi.js";
+import {persistEfiSubscriptionCharge} from './efiPixSubscription.js';
+import {isMemberRegistrationWinback,activateMemberRegistrationWinback} from './memberRegistrationWinback.js';
 
 export type TerreiroWinBackAction =
   | "winback_15d"
@@ -130,8 +132,9 @@ export async function resolveTerreiroByPhone(
  */
 export async function handleTerreiroWinBackInbound(
   sb: SupabaseClient,
-  inbound: { from: string; body: string; messageType?: string }
+  inbound: { from: string; body: string; messageType?: string; externalId?: string; raw?: Record<string, unknown> }
 ): Promise<boolean> {
+  if(isMemberRegistrationWinback(inbound))return(await activateMemberRegistrationWinback(sb,inbound)).handled;
   const action = detectTerreiroWinBackAction(inbound.body, inbound.messageType);
   if (!action) return false;
 
@@ -256,6 +259,7 @@ export async function handleTerreiroWinBackInbound(
           expirationSeconds: 259200, // 3 dias
         });
         if (charge?.copyPaste) {
+          await persistEfiSubscriptionCharge(sb,{tenantId:leaderId,charge,amountCents:discountAmountCents,billingCycle:'monthly',source:'whatsapp_winback'});
           pixCopyPaste = charge.copyPaste;
         }
       } catch (pixErr) {

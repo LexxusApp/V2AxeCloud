@@ -1,3 +1,4 @@
+import {tenantDispatchEnabled} from './tenantDispatchPolicy.js';
 /**
  * Avisa o zelador no WhatsApp quando uma mensagem importante enviada a um médium da casa
  * falha na Meta (ex.: #131026 número sem WhatsApp ou #131049 bloqueio de engajamento da Meta),
@@ -75,7 +76,7 @@ export function buildFalhaAcessoDadosManuais(opts: {
 }): string {
   const parts = [
     `Registro: ${opts.registro}`,
-    `Senha (6 digitos do CPF): ${opts.senha}`,
+    `Senha: ${opts.senha}`,
     `Link: ${opts.loginUrl}`,
   ];
   const wa = String(opts.whatsappCadastro || "").replace(/\D/g, "");
@@ -129,6 +130,7 @@ export async function notifyZeladorFalhaEntregaMembro(
   opts: FalhaEntregaMembroOpts
 ): Promise<{ sent: boolean; reason?: string }> {
   const tenantId = String(opts.tenantId || "").trim();
+  if(!await tenantDispatchEnabled(sb,tenantId,opts.tipo))return {sent:false,reason:"disabled"};
   const filhoId = opts.filhoId ? String(opts.filhoId).trim() : null;
   const rawPhone = opts.telefoneFilho ? normalizeBrazilMsisdn(String(opts.telefoneFilho)) : "";
 
@@ -191,7 +193,7 @@ export async function notifyZeladorFalhaEntregaMembro(
 
   const dadosManuaisCurto =
     registro && senha
-      ? `Registro: ${registro} · Senha (6 digitos do CPF): ${senha} · Link: ${loginUrl}`
+      ? `Registro: ${registro} · Senha: ${senha} · Link: ${loginUrl}`
       : `Link de entrada: ${loginUrl}`;
 
   const { isMetaCloudDirectConfigured, sendMetaCloudTemplate } = await import("./metaCloudSend.js");
@@ -223,7 +225,7 @@ export async function notifyZeladorFalhaEntregaMembro(
     lines.push("");
     lines.push("🔑 Dados para você passar manualmente ao médium:");
     lines.push(`• Registro: ${registro}`);
-    lines.push(`• Senha: ${senha} (6 primeiros dígitos do CPF)`);
+    lines.push(`• Senha: ${senha}`);
     lines.push(`• Link: ${loginUrl}`);
   } else if (motivoAmigavel.includes("131049")) {
     lines.push("");
@@ -259,9 +261,10 @@ export async function notifyZeladorFalhaEntregaMembro(
             registro,
             senha,
             dados_manuais: dadosManuaisCurto,
-          })
+          }),{tenantId,source:'falha_entrega_zelador',metadata:{tipo:opts.tipo}}
         );
-        messageId = out.messageId;
+        if((out as any).queued)return{sent:true,reason:'night-queued'};
+      messageId = out.messageId;
       } catch (err: unknown) {
         console.warn(
           `[falha-entrega-zelador] template dedicado ${dedicated} falhou:`,
@@ -285,8 +288,9 @@ export async function notifyZeladorFalhaEntregaMembro(
         contact.phone,
         "aviso_geral_axecloud",
         resolveMetaTemplateLanguage(),
-        buildMetaTemplateComponents(contact.nome, packed)
+        buildMetaTemplateComponents(contact.nome, packed),{tenantId,source:'falha_entrega_zelador',metadata:{tipo:opts.tipo}}
       );
+      if((out as any).queued)return{sent:true,reason:'night-queued'};
       messageId = out.messageId;
       console.log(`[falha-entrega-zelador] enviado via aviso_geral_axecloud para ${contact.phone.slice(0, 4)}…`);
     } catch (fallbackErr: unknown) {

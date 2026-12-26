@@ -41,3 +41,8 @@
     font-size: 12px;
   }
 }
+
+.prototype .notification-count{position:absolute;top:2px;right:1px;min-width:17px;height:17px;padding:0 4px;display:grid;place-items:center;border-radius:999px;background:#b44842;color:#fff;border:2px solid #fff;font-size:10px;line-height:1;font-weight:700;font-variant-numeric:tabular-nums;pointer-events:none}
+.notice-sync{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:14px 0;border-bottom:1px solid #e0e7d7;color:#66765c;font-size:12px}
+.notice-sync .text-button{display:flex;align-items:center;gap:6px;min-height:36px}
+.notice-confirming{font-size:12px;color:#52664e;line-height:1.6}

@@ -1,4 +1,5 @@
 import express from "express";
+import { registerMemberPasswordRoutes } from './api/lib/memberPasswordRoutes.js';
 import helmet from "helmet";
 import { createClient } from "@supabase/supabase-js";
 import dotenv from "dotenv";
@@ -60,6 +61,8 @@ import { registerEfiCheckoutRoutes } from "./api/lib/efiCheckoutRoutes.js";
 import { registerFundamentosRoutes } from "./api/lib/fundamentosRoutes.js";
 import { registerPreceitoRoutes } from "./api/lib/preceitoRoutes.js";
 import { registerAdvancedManagementRoutes } from "./api/lib/advancedManagementRoutes.js";
+import {registerReportRoutes} from './api/lib/reportRoutes.js';
+import { registerCareRoutes } from './api/lib/careRoutes.js';
 import { registerTerreiroServicosRoutes } from "./api/lib/terreiroServicosRoutes.js";
 import { registerDirectoryProfilePublicationsRoutes } from "./api/lib/directoryProfilePublicationsRoutes.js";
 import { handleFilhoLoginRoute } from "./api/lib/filhoLoginRoute.js";
@@ -3156,6 +3159,8 @@ async function startServer() {
   registerFundamentosRoutes(app, { supabaseAdmin });
   registerPreceitoRoutes(app, { supabaseAdmin });
   registerAdvancedManagementRoutes(app, { supabaseAdmin });
+  registerCareRoutes(app, { supabaseAdmin });
+  registerReportRoutes(app,{supabaseAdmin});
   registerTerreiroServicosRoutes(app, { supabaseAdmin, resolveLeaderId });
   registerDirectoryProfilePublicationsRoutes(app, { supabaseAdmin, resolveLeaderId });
 
@@ -3246,6 +3251,8 @@ async function startServer() {
       res.status(500).json({ error: safeErrorMessage(error) });
     }
   });
+
+  registerMemberPasswordRoutes(app, supabaseAdmin);
 
   // API Route: Update Single Child (Bypasses RLS)
   app.put("/api/children/:id", async (req, res) => {
@@ -3479,7 +3486,7 @@ async function startServer() {
       console.log(`[SERVER] POST /api/children success. Inserted child ID: ${data.id}`);
 
       const phone = String(data.whatsapp_phone || "").replace(/\D/g, "");
-      if (phone.length >= 10) {
+      if (phone.length >= 10 && data.cpf) {
         const { sendWhatsAppForTenant } = await import("./api/lib/whatsappSendCore.js");
         void sendWhatsAppForTenant(supabaseAdmin, {
           tenantId: userId,

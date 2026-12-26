@@ -2,7 +2,7 @@ import type { ProspectingEnv } from '../../types.js';
 import { MetaCloudClient } from '../../whatsapp/metaCloudClient.js';
 
 /**
- * Notificador de Operações para o WhatsApp pessoal do fundador (Lucas).
+ * Notificador de Operações para os destinos configurados no ambiente.
  * Envia mensagens ricas e, caso a janela de 24h esteja fechada na Meta,
  * utiliza o template oficial 'aviso_geral_axecloud' como fallback.
  */
@@ -12,7 +12,7 @@ export class FounderNotifier {
 
   constructor(private env: ProspectingEnv) {
     this.meta = new MetaCloudClient(env);
-    const raw = String(env.WA_OPS_ALERT_PHONES || '5511920033501').trim();
+    const raw = String(env.WA_OPS_ALERT_PHONES || '').trim();
     this.founderPhones = raw
       .split(/[,;\s]+/)
       .map((p) => p.replace(/\D/g, ''))

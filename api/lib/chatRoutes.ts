@@ -19,6 +19,8 @@ import { requireApiTenantRead } from "./routeAuthHelpers.js";
 import { buildR2PublicUrlFromKey, resolvePublicMediaUrl } from "./r2PublicMedia.js";
 import { safeErrorMessage } from "./safeError.js";
 import { isConsoleGlobalAdmin } from "./consoleAdmin.js";
+import { readActiveDelegation } from './delegatedAccess.js';
+import { grantAllows } from '../../lib/delegatedPolicy.js';
 import { formatFilhoMatricula } from "../../lib/filhoMatricula.js";
 
 const CHAT_IMAGE_MAX = 20 * 1024 * 1024;
@@ -495,11 +497,14 @@ export function registerChatRoutes(app: Express, deps: Deps) {
       if (!ok) return res.status(403).json({ error: "Acesso negado" });
 
       const selfFilho = await loadFilhoForUser(supabaseAdmin, user);
-      const isZelador = await assertZeladorOrGlobalAdmin(supabaseAdmin, user, tenantId);
+      const delegation=await readActiveDelegation(supabaseAdmin,user.id,tenantId);
+      const isZelador=delegation
+        ?grantAllows(delegation.permissoes,'communications','gerenciar')
+        :await assertZeladorOrGlobalAdmin(supabaseAdmin,user,tenantId);
       const leaderUserId = await loadLeaderUserId(supabaseAdmin, resolveLeaderIdFn, tenantId);
 
       if (type === "group") {
-        if (!isZelador) return res.status(403).json({ error: "Apenas zeladores podem criar grupos" });
+        if (!isZelador) return res.status(403).json({ error: "É necessária permissão de gerenciamento de comunicados para criar grupos" });
         const groupTitle = String(title || "Corrente").trim() || "Corrente";
 
         const { data: existing } = await supabaseAdmin

@@ -1,0 +1,17 @@
+# Modo noturno global
+
+Política fixa do servidor: das 22:00 (inclusive) às 08:00 (exclusive), em `America/Sao_Paulo`. Não existe configuração de zelador, administrador de casa ou variável de ambiente para desativá-la. Login, links de definição/recuperação de senha e códigos de verificação de acesso/cadastro/portal são as únicas exceções. Alertas de falha de entrega destinados ao zelador não são autenticação.
+
+Meta (template e texto), Evolution (fila e transporte direto), Comtele SMS, comprovantes enviados por WhatsApp e notificações push passam pela política. Chamadas HTTP de upload de mídia não representam entrega; os comprovantes são guardados por referência ao armazenamento privado e enviados depois. E-mails administrativos para a equipe não fazem parte da fila de avisos da corrente.
+
+`night_outbound_queue` é exclusiva do servidor. As mensagens são persistidas antes de devolver sucesso de agendamento, com destinatário, casa, solicitação, autoria, dados de envio e horário de liberação. A impressão digital evita enfileirar novamente a mesma mensagem; avisos de gira usam casa/evento/telefone/retomada mesmo quando fichas ou nomes divergem. Nenhuma chave de provedor é gravada. Conteúdo de autenticação não é enfileirado.
+
+O cron existente da VPS chama `night-outbound` a cada cinco minutos entre 08h e 22h. O trabalhador reserva uma mensagem por vez com bloqueio no PostgreSQL e respeita o espaçamento por casa. Revalida casa, preferências, membro/telefone, isenção, data da gira e referências financeiras disponíveis. Recalcula o texto temporal dos avisos de gira. Mensagens que perderam validade são canceladas. Falhas anteriores ao envio aguardam nova tentativa; timeouts e resultados incertos permanecem para conferência, sem reenvio automático. A proteção existente de gira é aplicada no momento do envio físico. Os botões e vínculos de comprovante recebem o identificador real após confirmação do provedor.
+
+No painel, o indicador fica entre o contexto da página e os controles do cabeçalho, no desktop e no celular. Exibe lua/pausa à noite e sol/envios liberados durante o dia. O modal surge depois de uma ação que efetivamente produziu mensagens na fila; atividades sem disparo não o exibem. O usuário pode consultar os envios da própria casa, sem acesso ao conteúdo privado ou aos telefones. Fechar o modal não modifica a política. Há suporte a teclado, foco e `prefers-reduced-motion`.
+
+O céu do modal combina uma cena diurna com sol luminoso e nuvens em movimento e uma cena noturna com estrelas em canvas. A animação de estrelas usa o código público [Gravity Stars de Eduardo Calvo / SmoothUI](https://21st.dev/@educalvolpz/components/gravity-stars), com classes CSS locais em `NightGravityStars.tsx`; licença MIT preservada em `docs/licenses/smoothui-gravity-stars-MIT.txt`. A entrada orbital do sol/lua foi inspirada no [Sun Moon Theme Toggle de DHxWhy](https://21st.dev/@dhxwhy/components/sun-moon-theme-toggle). O movimento para com a preferência de movimento reduzido, e o canvas pausa fora da tela ou com a aba oculta. Nenhuma dependência nova foi adicionada.
+
+Migration: `20261215190000_global_night_outbound.sql`.
+
+Validação: `tests/nightMode.test.ts`, `tests/vpsAutomation.test.ts`, `tests/giraDeliveryDedup.test.ts`, testes de recuperação/verificação de acesso e `node scripts/test-night-mode-ui.mjs` (1440, 390 e 320 px, dia/noite). Provedores simulados; SQL de produção validado em transação revertida, sem disparos reais de teste.

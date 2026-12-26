@@ -33,10 +33,10 @@ test('the manager bell uses recipient unread counts, stable conversation ids and
  const alerts=unreadChatAlerts(rows);assert.deepEqual(alerts.map(row=>row.id),['new','old']);assert.equal(alerts[0].count,2);assert.equal(alerts[0].date,rows[2].lastMessageAt);
  assert.equal(unreadChatAlerts(rows.map((row:any)=>({...row,unreadCount:0}))).length,0);
 });
-test('reading a conversation stays quiet while adding a message still owns send progress',()=>{
+test('reading and sending use inline chat feedback without global activity notices',()=>{
  const before={conversations:[{id:'thread',unread:true,messages:[],archived:false,title:''}]};
  const read={conversations:[{...before.conversations[0],unread:false}]};assert.equal(isRemoteMutation('inbox',read,before),false);
- const sent={conversations:[{...before.conversations[0],messages:[message('new')]}]};assert.equal(isRemoteMutation('inbox',sent,before),true);
+ const sent={conversations:[{...before.conversations[0],messages:[message('new')]}]};assert.equal(isRemoteMutation('inbox',sent,before),false);
 });
 test('chat opens, read markers, text and uploads preserve authentication without opening the global activities panel',async()=>{
  const store=createOperationStore(),calls:any[]=[];

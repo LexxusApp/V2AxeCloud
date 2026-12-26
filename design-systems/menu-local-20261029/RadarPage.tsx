@@ -36,6 +36,7 @@ import {
 } from "./radarLogic";
 import { RadarPicture, useRadarUploads } from "./RadarMedia";
 import RadarProfileEditor from "./RadarProfileEditor";
+import RadarPublicLink from "./RadarPublicLink";
 import RadarVisitor, { RadarImageViewer } from "./RadarVisitor";
 import "./completion.css";
 import "./radar-studio.css";
@@ -43,6 +44,8 @@ type Props = {
   draft: RadarProfileDraft;
   onDraftChange: (d: RadarProfileDraft) => void;
   metrics?: Record<string, number>;
+  publicProfilePath?: string | null;
+  publicProfilePublished?: boolean;
   state: LocalRadar;
   onChange: (s: LocalRadar) => void | Promise<void>;
   profile: HouseProfile;
@@ -55,6 +58,8 @@ export default function RadarPage({
   draft,
   onDraftChange,
   metrics,
+  publicProfilePath,
+  publicProfilePublished,
 }: Props) {
   const [tab, setTab] = useState<RadarSection>("identity"),
     [mode, setMode] = useState<HouseMode>("ready"),
@@ -283,6 +288,7 @@ export default function RadarPage({
           )}
         </div>
       </section>
+      <RadarPublicLink path={publicProfilePath} published={publicProfilePublished===true} name={state.publicName} onVisibility={()=>setVisibility(true)}/>
       {feedback && (
         <div className="wf-feedback rs-feedback" role="status">
           <Check size={17} />

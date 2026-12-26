@@ -30,6 +30,8 @@ import {
 import { cn } from "@/lib/cn";
 
 export type AdminNavTab =
+  | "support"
+  | "maintenance"
   | "overview"
   | "tenants"
   | "failures"
@@ -42,7 +44,6 @@ export type AdminNavTab =
   | "payments"
   | "whatsapp"
   | "wa-inbox"
-  | "support"
   | "growth"
   | "claims"
   | "ranking"
@@ -61,6 +62,7 @@ const MAIN_NAV: NavItem[] = [
   { id: "payments", label: "Pagamentos", icon: WalletCards, tone: "emerald" },
   { id: "plans", label: "Mensalidades", icon: CreditCard, tone: "emerald" },
   { id: "logs", label: "Eventos", icon: ScrollText, tone: "amber" },
+  { id: "maintenance", label: "Avisos do sistema", icon: Radio, tone: "amber" },
   { id: "whatsapp", label: "Notificações", icon: MessageCircle, tone: "teal" },
   { id: "wa-inbox", label: "Caixa WA", icon: Inbox, tone: "sky" },
   { id: "growth", label: "Prospecção IA", icon: Target, tone: "emerald" },
@@ -81,6 +83,8 @@ const ALL_NAV = [...MAIN_NAV, ...EXTRA_NAV];
 
 const SECTION_SUBTITLES: Partial<Record<AdminNavTab, string>> = {
   overview: "Resumo da plataforma e indicadores principais",
+  maintenance: "Avisos globais de manutenção e atualizações",
+  support: "Chamados e histórico de atendimento das casas",
   tenants: "Gestão de terreiros e assinaturas",
   failures: "Monitoramento em tempo real de erros encontrados pelos zeladores",
   payments: "Cobranças, confirmações, pendências e falhas",

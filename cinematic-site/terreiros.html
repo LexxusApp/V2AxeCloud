@@ -600,7 +600,7 @@ footer a { color: var(--ouro); text-decoration: none; }
     <a href="/por-que-axecloud">Comparar</a>
     <a href="/#plano">Planos</a>
   </nav>
-  <a class="cx-header-contact" href="https://wa.me/5511920033501?text=Ol%C3%A1%2C%20quero%20conhecer%20melhor%20o%20Ax%C3%A9Cloud." target="_blank" rel="noreferrer">Fale conosco</a>
+  <a class="cx-header-contact" href="/?contato=1">Fale conosco</a>
   <a class="cx-header-login" href="/entrar">Entrar</a>
   <a class="cx-header-cta" href="/register">Testar 30 dias <span aria-hidden="true">→</span></a>
   <button class="menu-button" type="button" aria-label="Abrir menu" aria-expanded="false" aria-controls="menu-principal">
@@ -616,7 +616,7 @@ footer a { color: var(--ouro); text-decoration: none; }
     <a href="/#plano">Planos</a>
     <div class="cx-menu-actions">
       <a class="cx-menu-login" href="/entrar">Entrar</a>
-      <a class="cx-menu-contact" href="https://wa.me/5511920033501?text=Ol%C3%A1%2C%20quero%20conhecer%20melhor%20o%20Ax%C3%A9Cloud." target="_blank" rel="noreferrer">Fale conosco</a>
+      <a class="cx-menu-contact" href="/?contato=1">Fale conosco</a>
       <a class="cx-menu-trial" href="/register">Testar 30 dias <span aria-hidden="true">→</span></a>
     </div>
   </div>
@@ -650,41 +650,6 @@ footer a { color: var(--ouro); text-decoration: none; }
 
     <!-- FEATURED_RITUALS -->
 
-    <!-- Vitrine visual das casas que utilizam o AxéCloud: utiliza os perfis públicos já existentes. -->
-    <section class="official-showcase" id="casas-oficiais" aria-labelledby="official-showcase-title" hidden>
-      <div class="official-showcase-heading">
-        <div>
-          <p class="official-showcase-kicker">✦ Comunidade AxéCloud</p>
-          <h2 id="official-showcase-title">Casas de Axé em destaque</h2>
-          <p class="official-showcase-subtitle">Conheça terreiros que já utilizam o AxéCloud e visite seus perfis públicos.</p>
-        </div>
-        <a class="official-showcase-all" href="#map-shell">Explorar no mapa <span aria-hidden="true">↗</span></a>
-      </div>
-      <div class="official-showcase-grid" id="official-showcase-grid" aria-label="Casas oficiais em destaque"></div>
-      <div class="official-showcase-footer" aria-label="Navegação das casas oficiais">
-        <div class="official-showcase-pager">
-          <button type="button" id="official-showcase-prev" class="official-showcase-page-button" aria-label="Mostrar casas anteriores" disabled><span aria-hidden="true">←</span> Anteriores</button>
-          <span id="official-showcase-counter" class="official-showcase-counter" role="status" aria-live="polite"></span>
-          <button type="button" id="official-showcase-next" class="official-showcase-page-button" aria-label="Mostrar próximas casas">Próximas <span aria-hidden="true">→</span></button>
-        </div>
-        <button type="button" id="official-showcase-view-all" class="official-showcase-view-all" aria-expanded="false" aria-controls="official-showcase-all-panel">Ver todas as casas <span aria-hidden="true">↓</span></button>
-      </div>
-      <div class="official-showcase-all-panel" id="official-showcase-all-panel" hidden>
-        <div class="official-showcase-all-heading">
-          <div>
-            <h3>Todas as casas oficiais</h3>
-            <p>Encontre uma casa pelo nome, cidade ou estado e abra seu perfil.</p>
-          </div>
-          <div class="official-showcase-search-wrap">
-            <label for="official-showcase-search">Buscar nesta lista</label>
-            <input type="search" id="official-showcase-search" placeholder="Nome da casa ou cidade" autocomplete="off" />
-          </div>
-        </div>
-        <p class="official-showcase-list-status" id="official-showcase-list-status" role="status" aria-live="polite"></p>
-        <div class="official-showcase-list" id="official-showcase-list" aria-label="Todas as casas oficiais"></div>
-      </div>
-    </section>
-
     <div class="map-stage">
       <div class="map-shell" id="map-shell">
         <div id="mapa" aria-label="Mapa interativo dos terreiros brasileiros"></div>
@@ -710,7 +675,7 @@ footer a { color: var(--ouro); text-decoration: none; }
   <section class="results-section" id="resultados" aria-labelledby="results-title">
     <header class="results-heading">
       <div>
-        <h2 id="results-title">Casas em todo o Brasil</h2>
+        <h2 id="results-title">Casas Oficiais AxéCloud</h2>
         <p id="results-summary">Carregando perfis públicos…</p>
       </div>
       <a id="results-link" href="/terreiros" hidden>Ver página da cidade</a>
@@ -917,7 +882,19 @@ let popupRequestToken = 0;
 let tooltipEl = null;
 const MAPA_URL = "/api/v1/public/diretorio/mapa";
 const MAPA_FALLBACK_URL = "/terreiros/mapa.json";
-const MAPA_CACHE = "axe-mapa-v3";
+// All directory controls share one current, owner-linked catalogue. Legacy map caches are never a source of listings.
+let catalogoOficialPromise = null;
+async function carregaCatalogoOficial() {
+  if (!catalogoOficialPromise) catalogoOficialPromise = (async () => {
+    const response = await fetch('/api/v1/public/diretorio/export', { cache: 'no-store' });
+    if (!response.ok) throw new Error('Não foi possível conferir os perfis oficiais.');
+    const data = await response.json();
+    if (!Array.isArray(data.items)) throw new Error('Catálogo oficial inválido.');
+    const seen = new Set();
+    return data.items.filter((row) => row.gerenciada === true && row.slug && !seen.has(row.slug) && seen.add(row.slug));
+  })().catch((error) => { catalogoOficialPromise = null; throw error; });
+  return catalogoOficialPromise;
+}
 
 function pontoValido(p) {
   return (
@@ -1324,61 +1301,14 @@ const CamadaPontosCanvas = L.Layer.extend({
 });
 
 async function carregaPontosMapa() {
-  const applyPayload = (data) => {
-    todosPontos = expandMapaPayload(data);
-    totaisMapa = data.t || data.totals || totaisMapa;
-  };
-
-  const revalidaEmSegundoPlano = () => {
-    void fetch(MAPA_URL, { cache: "no-store" })
-      .then(async (r) => {
-        if (!r.ok) return;
-        const clone = r.clone();
-        const fresh = await r.json();
-        applyPayload(fresh);
-        if (window.caches) {
-          const cache = await caches.open(MAPA_CACHE);
-          await cache.put(MAPA_URL, clone);
-        }
-        if (!estadoAtual && !cidadeAtual && !termo) {
-          aplicaPontosNoMapa(todosPontos, { ajustarVista: false });
-        }
-      })
-      .catch(() => undefined);
-  };
-
-  try {
-    // Cache no browser: visitas seguintes abrem o mapa sem esperar a rede.
-    if (window.caches) {
-      try {
-        const cache = await caches.open(MAPA_CACHE);
-        const cached = await cache.match(MAPA_URL);
-        if (cached) {
-          applyPayload(await cached.json());
-          revalidaEmSegundoPlano();
-          return;
-        }
-      } catch {
-        /* segue fetch normal */
-      }
-    }
-
-    // Primeira visita: o JSON estático é servido pelo nginx e chega muito antes
-    // da consulta completa ao Supabase. A API atualiza os pontos depois, sem
-    // segurar a primeira pintura dos pins.
-    let r = await fetch(MAPA_FALLBACK_URL, { cache: "force-cache" });
-    const veioDoEstatico = r.ok;
-    if (!r.ok) r = await fetch(MAPA_URL, { cache: "no-store" });
-    if (!r.ok) throw new Error("mapa " + r.status);
-    const clone = window.caches ? r.clone() : null;
-    const data = await r.json();
-    applyPayload(data);
-    if (clone && window.caches) {
-      void caches.open(MAPA_CACHE).then((cache) => cache.put(MAPA_URL, clone)).catch(() => undefined);
-    }
-    if (veioDoEstatico) revalidaEmSegundoPlano();
-  } catch (e) {
-    console.warn("mapa.json indisponível", e);
+  const catalogo = await carregaCatalogoOficial();
+  todosPontos = catalogo.filter((row) => row.latitude !== null && row.longitude !== null).map((row) => ({
+    ...row, lat: Number(row.latitude), lng: Number(row.longitude), perfilUrl: `/terreiro/${encodeURIComponent(row.slug)}`,
+  })).filter(pontoValido);
+  totaisMapa = { listed: catalogo.length, exact: todosPontos.length, grouped: catalogo.length - todosPontos.length, db: catalogo.length };
+  if (window.caches) {
+    try { for (const key of await caches.keys()) if (key.startsWith('axe-mapa-')) await caches.delete(key); }
+    catch { /* The current catalogue is already validated; clearing an obsolete cache is best effort. */ }
   }
 }
 
@@ -1398,12 +1328,16 @@ function garanteTooltip() {
   return tooltipEl;
 }
 
+let pontoPopupAtual = null;
+let atualizandoContatoPopup = false;
 function conteudoPopup(point) {
   const item = detalhesPopupPorSlug.get(point.slug) || itensPorSlug.get(point.slug) || {};
   const fotoUrl = urlSegura(item.fotoUrl);
   const mapsUrl = urlSegura(item.linkMaps);
   const perfilUrl = perfilLocal(point) || urlSegura(point.perfilUrl, { interna: true });
   const instagramUrl = urlSegura(item.instagramUrl || point.instagramUrl);
+  const contatoUrl = item.hasWhatsapp && item.whatsappDisponivel !== false
+    ? `/api/v1/public/diretorio/terreiro/${encodeURIComponent(point.slug)}/contato` : '';
   const situacao = point.verificada ? "Casa Oficial • Perfil Verificado no AxéCloud" : "Casa Mapeada";
   return `
     <article class="axe-map-profile">
@@ -1423,6 +1357,7 @@ function conteudoPopup(point) {
           <span>${esc(item.endereco || `${point.cidade}, ${point.estado}`)}</span>
         </p>
         <div class="axe-map-profile__actions">
+          ${contatoUrl ? `<a class="axe-map-profile__action axe-map-profile__action--primary" href="${esc(contatoUrl)}" target="_blank" rel="noopener noreferrer">Conversar pelo WhatsApp</a>` : '<span class="axe-map-profile__action axe-map-profile__action--secondary" aria-disabled="true">WhatsApp indisponível</span>'}
           ${perfilUrl ? `<a class="axe-map-profile__action axe-map-profile__action--primary" href="${esc(perfilUrl)}">Ver perfil público →</a>` : ""}
           ${instagramUrl ? `<a class="axe-map-profile__action axe-map-profile__action--secondary" href="${esc(instagramUrl)}" target="_blank" rel="noopener noreferrer">Instagram</a>` : ""}
           ${mapsUrl ? `<a class="axe-map-profile__action axe-map-profile__action--secondary" href="${esc(mapsUrl)}" target="_blank" rel="noopener noreferrer">Como chegar</a>` : ""}
@@ -1435,6 +1370,7 @@ function conteudoPopup(point) {
 async function abrePopupPonto(point) {
   if (!mapa || !point) return;
   const requestToken = ++popupRequestToken;
+  pontoPopupAtual = point;
   if (popupAtivo) mapa.closePopup(popupAtivo);
   if (tooltipEl) tooltipEl.style.display = "none";
 
@@ -1467,11 +1403,8 @@ async function abrePopupPonto(point) {
     .setContent(conteudoPopup(point))
     .openOn(mapa);
 
-  const itemAtual = detalhesPopupPorSlug.get(point.slug) || itensPorSlug.get(point.slug);
-  if (itemAtual?.fotoUrl) return;
-
   try {
-    const response = await fetch(`/api/v1/public/diretorio/terreiro/${encodeURIComponent(point.slug)}`);
+    const response = await fetch(`/api/v1/public/diretorio/terreiro/${encodeURIComponent(point.slug)}`, { cache: 'no-store' });
     if (!response.ok) return;
     const detalhes = await response.json();
     detalhesPopupPorSlug.set(point.slug, detalhes);
@@ -1482,6 +1415,24 @@ async function abrePopupPonto(point) {
     /* O card continua funcional mesmo se os detalhes extras falharem. */
   }
 }
+
+// Update the visible contact automatically; the link also checks access on every click.
+window.setInterval(async () => {
+  if (atualizandoContatoPopup || document.visibilityState === 'hidden' || !pontoPopupAtual || !popupAtivo || !mapa?.hasLayer(popupAtivo)) return;
+  atualizandoContatoPopup = true;
+  const point = pontoPopupAtual;
+  try {
+    const response = await fetch(`/api/v1/public/diretorio/terreiro/${encodeURIComponent(point.slug)}`, { cache: 'no-store' });
+    if (!response.ok) throw new Error('Contato indisponível');
+    const details = await response.json();
+    if (pontoPopupAtual?.slug !== point.slug) return;
+    detalhesPopupPorSlug.set(point.slug, details);
+  } catch {
+    if (pontoPopupAtual?.slug !== point.slug) return;
+    detalhesPopupPorSlug.set(point.slug, { ...(detalhesPopupPorSlug.get(point.slug) || itensPorSlug.get(point.slug)), hasWhatsapp: false, whatsappDisponivel: false });
+  } finally { atualizandoContatoPopup = false; }
+  if (pontoPopupAtual?.slug === point.slug && popupAtivo && mapa?.hasLayer(popupAtivo)) { popupAtivo.setContent(conteudoPopup(point)); popupAtivo.update(); }
+}, 30000);
 
 function garanteMapa() {
   if (mapa || !window.L) return;
@@ -1580,179 +1531,12 @@ function pontosDoContexto() {
 }
 
 
-// A vitrine apenas reaproveita os perfis oficiais já presentes no mapa.
-const fotosVitrineEmCarga = new Set();
-let paginaAtualVitrine = 0;
-let contextoVitrine = "";
-let casasVitrine = [];
-let casasOrdenadasVitrine = [];
-let tamanhoPaginaVitrine = 4;
-let controlesVitrineIniciados = false;
-
-function quantidadeCardsVitrine() {
-  return window.innerWidth <= 600 ? 1 : window.innerWidth <= 980 ? 2 : 4;
-}
-
-function textoNormalizadoVitrine(valor) {
-  return String(valor || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
-}
-
-function renderizaListaCompletaVitrine() {
-  const painel = document.getElementById("official-showcase-all-panel");
-  const lista = document.getElementById("official-showcase-list");
-  const status = document.getElementById("official-showcase-list-status");
-  if (!painel || painel.hidden || !lista || !status) return;
-  const busca = textoNormalizadoVitrine(document.getElementById("official-showcase-search")?.value);
-  const filtradas = casasVitrine
-    .filter((p) => textoNormalizadoVitrine([p.nome, p.cidade, p.estado].join(" ")).includes(busca))
-    .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
-  status.textContent = `${filtradas.length} de ${casasVitrine.length} casas oficiais`;
-  lista.innerHTML = filtradas.length ? filtradas.map((p) => {
-    const local = [p.cidade, p.estado].filter(Boolean).join(" · ");
-    const perfil = perfilLocal(p) || p.perfilUrl;
-    return `<a class="official-showcase-list-item" href="${esc(perfil)}"><span class="official-showcase-list-mark" aria-hidden="true">✦</span><span class="official-showcase-list-copy"><strong>${esc(p.nome)}</strong><small>${esc(local || "Brasil")}</small></span><span class="official-showcase-list-arrow" aria-hidden="true">↗</span></a>`;
-  }).join("") : '<p class="official-showcase-empty">Nenhuma casa encontrada. Tente outro nome ou cidade.</p>';
-}
-
-function inicializaControlesVitrine() {
-  if (controlesVitrineIniciados) return;
-  controlesVitrineIniciados = true;
-  document.getElementById("official-showcase-prev")?.addEventListener("click", () => {
-    if (paginaAtualVitrine === 0) return;
-    paginaAtualVitrine -= 1;
-    renderizaVitrineOficiais(casasVitrine);
-  });
-  document.getElementById("official-showcase-next")?.addEventListener("click", () => {
-    if ((paginaAtualVitrine + 1) * tamanhoPaginaVitrine >= casasVitrine.length) return;
-    paginaAtualVitrine += 1;
-    renderizaVitrineOficiais(casasVitrine);
-  });
-  document.getElementById("official-showcase-view-all")?.addEventListener("click", () => {
-    const painel = document.getElementById("official-showcase-all-panel");
-    const botao = document.getElementById("official-showcase-view-all");
-    if (!painel || !botao) return;
-    painel.hidden = !painel.hidden;
-    botao.setAttribute("aria-expanded", String(!painel.hidden));
-    botao.innerHTML = painel.hidden
-      ? `Ver todas as ${casasVitrine.length} casas <span aria-hidden="true">↓</span>`
-      : 'Fechar lista completa <span aria-hidden="true">↑</span>';
-    if (!painel.hidden) renderizaListaCompletaVitrine();
-  });
-  document.getElementById("official-showcase-search")?.addEventListener("input", renderizaListaCompletaVitrine);
-  window.addEventListener("resize", () => {
-    const proximoTamanho = quantidadeCardsVitrine();
-    if (proximoTamanho !== tamanhoPaginaVitrine && casasVitrine.length) {
-      paginaAtualVitrine = 0;
-      renderizaVitrineOficiais(casasVitrine);
-    }
-  }, { passive: true });
-}
-
-function renderizaVitrineOficiais(oficiais) {
-  const secao = document.getElementById("casas-oficiais");
-  const gradeVitrine = document.getElementById("official-showcase-grid");
-  if (!secao || !gradeVitrine) return;
-  if (!oficiais.length) {
-    secao.hidden = true;
-    gradeVitrine.replaceChildren();
-    casasVitrine = [];
-    contextoVitrine = "";
-    paginaAtualVitrine = 0;
-    return;
-  }
-
-  // Rotação inicial diária, mas toda casa continua acessível pelas setas e pela lista.
-  const novaAssinatura = oficiais.map((p) => p.slug).join("|");
-  if (novaAssinatura !== contextoVitrine) {
-    contextoVitrine = novaAssinatura;
-    paginaAtualVitrine = 0;
-  }
-  casasVitrine = oficiais;
-  const giroDiario = Math.floor(Date.now() / 86400000) % oficiais.length;
-  casasOrdenadasVitrine = oficiais.slice(giroDiario).concat(oficiais.slice(0, giroDiario));
-  tamanhoPaginaVitrine = quantidadeCardsVitrine();
-  const totalPaginas = Math.ceil(oficiais.length / tamanhoPaginaVitrine);
-  paginaAtualVitrine = Math.min(paginaAtualVitrine, totalPaginas - 1);
-  const inicio = paginaAtualVitrine * tamanhoPaginaVitrine;
-  const selecionados = casasOrdenadasVitrine.slice(inicio, inicio + tamanhoPaginaVitrine);
-  secao.hidden = false;
-  gradeVitrine.innerHTML = selecionados.map((p) => {
-    const detalhes = detalhesPopupPorSlug.get(p.slug) || itensPorSlug.get(p.slug) || {};
-    const foto = urlSegura(p.fotoUrl || detalhes.fotoUrl || detalhes.coverPhotoUrl || "");
-    const local = [p.cidade, p.estado].filter(Boolean).join(" · ");
-    const perfil = perfilLocal(p) || p.perfilUrl;
-    return `
-      <a class="official-showcase-card" href="${esc(perfil)}" data-official-slug="${esc(p.slug)}">
-        <div class="official-showcase-media">
-          <span class="official-showcase-monogram" aria-hidden="true"></span>
-          ${foto ? `<img src="${esc(foto)}" alt="Foto de ${esc(p.nome)}" loading="eager" decoding="async" referrerpolicy="no-referrer" onerror="this.remove()" />` : ""}
-          <span class="official-showcase-badge">✦ Casa oficial</span>
-        </div>
-        <div class="official-showcase-content">
-          <p class="official-showcase-place">${esc(local || "Brasil")}</p>
-          <h3>${esc(p.nome)}</h3>
-          <span class="official-showcase-cta">Conhecer esta casa <span aria-hidden="true">↗</span></span>
-        </div>
-      </a>`;
-  }).join("");
-
-  inicializaControlesVitrine();
-  const anterior = document.getElementById("official-showcase-prev");
-  const proxima = document.getElementById("official-showcase-next");
-  const contador = document.getElementById("official-showcase-counter");
-  const botaoTodas = document.getElementById("official-showcase-view-all");
-  if (anterior) anterior.disabled = paginaAtualVitrine === 0;
-  if (proxima) proxima.disabled = paginaAtualVitrine >= totalPaginas - 1;
-  if (contador) contador.textContent = selecionados.length === 1
-    ? `${inicio + 1} de ${oficiais.length}`
-    : `${inicio + 1}–${inicio + selecionados.length} de ${oficiais.length}`;
-  if (botaoTodas && botaoTodas.getAttribute("aria-expanded") !== "true") {
-    botaoTodas.innerHTML = `Ver todas as ${oficiais.length} casas <span aria-hidden="true">↓</span>`;
-  }
-  renderizaListaCompletaVitrine();
-
-  // Busca fotos apenas dos cards visíveis nesta página, não das demais casas.
-  selecionados.forEach(async (p) => {
-    if (fotosVitrineEmCarga.has(p.slug)) return;
-    const card = Array.from(gradeVitrine.querySelectorAll(".official-showcase-card"))
-      .find((elemento) => elemento.dataset.officialSlug === p.slug);
-    if (!card || card.querySelector(".official-showcase-media img")) return;
-    const salvo = detalhesPopupPorSlug.get(p.slug) || itensPorSlug.get(p.slug);
-    let foto = urlSegura(salvo?.fotoUrl || salvo?.coverPhotoUrl || "");
-    if (!foto) {
-      fotosVitrineEmCarga.add(p.slug);
-      try {
-        const response = await fetch(`/api/v1/public/diretorio/terreiro/${encodeURIComponent(p.slug)}`);
-        if (!response.ok) return;
-        const detalhes = await response.json();
-        detalhesPopupPorSlug.set(p.slug, detalhes);
-        foto = urlSegura(detalhes?.fotoUrl || detalhes?.coverPhotoUrl || detalhes?.galleryPhotoUrls?.[0] || "");
-      } catch { return; }
-      finally { fotosVitrineEmCarga.delete(p.slug); }
-    }
-    if (!foto) return;
-    const cardAtual = Array.from(gradeVitrine.querySelectorAll(".official-showcase-card"))
-      .find((elemento) => elemento.dataset.officialSlug === p.slug);
-    const media = cardAtual?.querySelector(".official-showcase-media");
-    if (!media || media.querySelector("img")) return;
-    const img = document.createElement("img");
-    img.src = foto;
-    img.alt = `Foto de ${p.nome}`;
-    img.loading = "eager";
-    img.decoding = "async";
-    img.referrerPolicy = "no-referrer";
-    img.onerror = () => img.remove();
-    media.insertBefore(img, media.querySelector(".official-showcase-badge"));
-  });
-}
-
 function aplicaPontosNoMapa(pontos, { ajustarVista = true } = {}) {
   if (!window.L) return;
   garanteMapa();
   if (filtroMapa === "verified") pontos = pontos.filter((p) => p.verificada);
   pontosAtivos = pontos;
   camadaPontos.setPoints(pontos);
-  renderizaVitrineOficiais(pontosAtivos.filter((p) => p.verificada));
   const countEl = document.getElementById("map-verified-count");
   if (countEl) {
     const total = todosPontos.filter((p) => p.verificada).length;
@@ -1797,7 +1581,7 @@ function atualizaMapa(filtrados) {
     ? pontosDoContexto()
     : todosPontos.filter((p) => itensPorSlug.has(p.slug));
 
-  if (pontos.length === 0 && (cidadeNorm || uf)) {
+  if (!termo && pontos.length === 0 && (cidadeNorm || uf)) {
     pontos = pontosDoContexto();
   }
 
@@ -1833,30 +1617,16 @@ $("#btn-perto").addEventListener("click", () => {
 });
 
 async function carregaCidades() {
-  // Preferência: JSON estático do build (nginx/CDN) — sem bater no Supabase.
-  let lista = null;
-  try {
-    const r = await fetch("/diretorio-cidades.json");
-    if (r.ok) {
-      const data = await r.json();
-      lista = (data.cidades || []).map((c) => ({
-        cidade: c.cidade,
-        estado: c.estado,
-        cidadeSlug: c.cidadeSlug,
-        count: Number(c.totalTerreiros || c.count || c.total) || 0,
-      }));
-    }
-  } catch {
-    /* fallback API */
+  const catalogo = await carregaCatalogoOficial();
+  const agrupadas = new Map();
+  for (const row of catalogo) {
+    if (!row.estado || !row.cidadeSlug || !row.cidade) continue;
+    const key = `${row.estado}:${row.cidadeSlug}`;
+    const city = agrupadas.get(key) || { cidade: row.cidade, estado: row.estado, cidadeSlug: row.cidadeSlug, count: 0 };
+    city.count++; agrupadas.set(key, city);
   }
-  if (!lista || !lista.length) {
-    const r = await fetch("/api/v1/public/diretorio/cidades");
-    const data = await r.json();
-    lista = data.cidades || [];
-  }
-  cidades = lista;
-  const totalPublicavel = cidades.reduce((s, c) => s + (c.count || 0), 0);
-  const total = Number(totaisMapa.db || totalPublicavel) || totalPublicavel;
+  cidades = [...agrupadas.values()];
+  const total = catalogo.length;
 
   const porUf = new Map();
   for (const c of cidades) {
@@ -1867,6 +1637,19 @@ async function carregaCidades() {
     porUf.set(uf, cur);
   }
   estados = [...porUf.values()].sort((a, b) => b.count - a.count || a.nome.localeCompare(b.nome, "pt-BR"));
+
+  const indiceCidades = document.querySelector('.directory-city-links');
+  if (indiceCidades) {
+    const estadosDoIndice = new Map();
+    for (const city of cidades) {
+      const uf = String(city.estado).toUpperCase();
+      const group = estadosDoIndice.get(uf) || []; group.push(city); estadosDoIndice.set(uf, group);
+    }
+    indiceCidades.innerHTML = `<h2 id="city-directory-title">Terreiros por cidade</h2><p>Explore as casas oficiais da plataforma em cada cidade do Brasil.</p>` +
+      [...estadosDoIndice].sort(([a], [b]) => a.localeCompare(b)).map(([uf, cities]) =>
+        `<details><summary>${esc(uf)} · ${cities.length} ${cities.length === 1 ? 'cidade' : 'cidades'}</summary><ul>${cities.sort((a, b) => a.cidade.localeCompare(b.cidade, 'pt-BR')).map(city => `<li><a href="/terreiros/${encodeURIComponent(uf.toLowerCase())}/${encodeURIComponent(city.cidadeSlug)}">${esc(city.cidade)} (${city.count})</a></li>`).join('')}</ul></details>`
+      ).join('');
+  }
 
   $("#total-geral").innerHTML = `<strong>${total.toLocaleString("pt-BR")} casas</strong> em ${cidades.length.toLocaleString("pt-BR")} cidades brasileiras.`;
   $("#state-list").innerHTML = estados.slice(0, 7).map((e) => `
@@ -1920,21 +1703,8 @@ async function carregaTodos() {
   cidadeAtual = null;
   syncUrlEstado("");
   marcaChipEstado("");
-  // Visão "Todos": monta fichas leves do mapa estático — zero waterfall de API por UF.
-  if (!todosPontos.length) await carregaPontosMapa();
-  const mapeados = todosPontos.map((p) => ({
-    slug: p.slug,
-    nome: p.nome,
-    cidade: p.cidade,
-    estado: p.estado,
-    perfilUrl: p.perfilUrl,
-    verificada: p.verificada === true,
-    instagramUrl: p.instagramUrl,
-    fotoUrl: p.fotoUrl || detalhesPopupPorSlug.get(p.slug)?.fotoUrl || null,
-  }));
-  // Embaralha para que nunca comece estaticamente pelas mesmas casas de "Abadia de Goiás"
-  itens = embaralhaArray(mapeados);
-  totalItens = itens.length || totaisMapa.exact || 0;
+  itens = embaralhaArray(await carregaCatalogoOficial());
+  totalItens = itens.length;
   listaCompleta = true;
   visiveis = 6;
   desenha();
@@ -1947,16 +1717,10 @@ async function carregaEstado(uf) {
   cidadeAtual = null;
   syncUrlEstado(key);
   try {
-    const r = await fetch(`/api/v1/public/diretorio/uf/${encodeURIComponent(key)}?limit=200`);
-    if (!r.ok) throw new Error("estado " + r.status);
-    const data = await r.json();
-    estadoAtual = {
-      estado: String(data.estado || key).toUpperCase(),
-      nomeEstado: data.nomeEstado || nomeEstado(key),
-    };
-    itens = embaralhaArray(data.items || []);
-    totalItens = Number(data.total) || itens.length;
-    listaCompleta = itens.length >= totalItens;
+    estadoAtual = { estado: key.toUpperCase(), nomeEstado: nomeEstado(key) };
+    itens = embaralhaArray((await carregaCatalogoOficial()).filter(row => String(row.estado).toLowerCase() === key));
+    totalItens = itens.length;
+    listaCompleta = true;
     visiveis = 6;
     desenha();
   } catch (e) {
@@ -1969,19 +1733,14 @@ async function carregaCidade(uf, slug) {
   grade.innerHTML = '<p class="estado">abrindo a porteira da cidade…</p>';
   contagem.textContent = "";
   try {
-    const r = await fetch(`/api/v1/public/diretorio/${encodeURIComponent(uf)}/${encodeURIComponent(slug)}?limit=96`);
-    if (!r.ok) throw new Error("cidade " + r.status);
-    const data = await r.json();
-    estadoAtual = {
-      estado: String(data.estado || uf).toUpperCase(),
-      nomeEstado: nomeEstado(data.estado || uf),
-    };
-    cidadeAtual = { estado: data.estado, cidadeSlug: data.cidadeSlug, cidade: data.cidade };
-    itens = data.items || [];
-    totalItens = Number(data.total) || itens.length;
-    listaCompleta = itens.length >= totalItens;
+    const catalogo = await carregaCatalogoOficial();
+    itens = catalogo.filter(row => String(row.estado).toLowerCase() === String(uf).toLowerCase() && row.cidadeSlug === slug);
+    estadoAtual = { estado: String(uf).toUpperCase(), nomeEstado: nomeEstado(uf) };
+    cidadeAtual = { estado: estadoAtual.estado, cidadeSlug: slug, cidade: itens[0]?.cidade || slug };
+    totalItens = itens.length;
+    listaCompleta = true;
     visiveis = 6;
-    syncUrlEstado(estadoAtual.estado, data.cidadeSlug);
+    syncUrlEstado(estadoAtual.estado, slug);
     desenha();
   } catch (e) {
     console.warn(e);
@@ -1990,42 +1749,7 @@ async function carregaCidade(uf, slug) {
 }
 
 async function garanteListaCompleta() {
-  if (listaCompleta) return;
-  if (cidadeAtual) {
-    const selecionada = { ...cidadeAtual };
-    const r = await fetch(`/api/v1/public/diretorio/${encodeURIComponent(selecionada.estado.toLowerCase())}/${encodeURIComponent(selecionada.cidadeSlug)}`);
-    if (!r.ok) throw new Error("cidade completa " + r.status);
-    const data = await r.json();
-    if (!cidadeAtual || cidadeAtual.cidadeSlug !== selecionada.cidadeSlug) return;
-    itens = data.items || itens;
-    totalItens = Number(data.total) || itens.length;
-    listaCompleta = true;
-    return;
-  }
-  if (estadoAtual) {
-    const uf = estadoAtual.estado.toLowerCase();
-    const r = await fetch(`/api/v1/public/diretorio/uf/${encodeURIComponent(uf)}`);
-    if (!r.ok) throw new Error("estado completo " + r.status);
-    const data = await r.json();
-    if (!estadoAtual || estadoAtual.estado.toLowerCase() !== uf) return;
-    itens = data.items || itens;
-    totalItens = Number(data.total) || itens.length;
-    listaCompleta = true;
-    return;
-  }
-  // Visão Brasil: lista já vem do mapa estático.
-  if (!todosPontos.length) await carregaPontosMapa();
-  itens = todosPontos.map((p) => ({
-    slug: p.slug,
-    nome: p.nome,
-    cidade: p.cidade,
-    estado: p.estado,
-    perfilUrl: p.perfilUrl,
-    verificada: p.verificada === true,
-    instagramUrl: p.instagramUrl,
-    fotoUrl: p.fotoUrl || detalhesPopupPorSlug.get(p.slug)?.fotoUrl || null,
-  }));
-  totalItens = itens.length;
+  // The owner-linked export is already complete for every selection.
   listaCompleta = true;
 }
 
@@ -2051,7 +1775,7 @@ function desenha() {
       ? `Casas em ${estadoAtual.nomeEstado}`
       : t
         ? "Resultados da busca"
-        : "Casas em todo o Brasil";
+        : "Casas Oficiais AxéCloud";
   $("#results-title").textContent = titulo;
   $("#results-summary").textContent = totalExibido
     ? `${totalExibido.toLocaleString("pt-BR")} ${totalExibido === 1 ? "perfil público" : "perfis públicos"} nesta seleção.`
@@ -2074,7 +1798,7 @@ function desenha() {
   } else if (estadoAtual) {
     contagem.textContent = `${totalExibido} terreiro${totalExibido === 1 ? "" : "s"} em ${estadoAtual.nomeEstado}`;
   } else {
-    contagem.textContent = `${totalExibido || todosPontos.length} terreiro${(totalExibido || todosPontos.length) === 1 ? "" : "s"} em todo o Brasil`;
+    contagem.textContent = `${totalExibido} terreiro${totalExibido === 1 ? "" : "s"} em todo o Brasil`;
   }
 
   atualizaMapa(filtrados);
@@ -2251,9 +1975,6 @@ $("#search-form").addEventListener("submit", (event) => {
 });
 $("#buscar").addEventListener("input", (event) => {
   $(".clear-search").hidden = !event.currentTarget.value;
-  if (event.currentTarget.value.trim()) {
-    paraRotacaoAutomatica();
-  }
 });
 
 $(".clear-search").addEventListener("click", () => {
@@ -2350,7 +2071,7 @@ if (window.gsap && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
       aplicaPontosNoMapa(iniciais, { ajustarVista: true });
     });
 
-    await carregaCidades();
+    await Promise.all([carregaCidades(), pontosPromise]);
     if (!estados.length) {
       grade.innerHTML = '<p class="estado">O mapeamento ainda não retornou estados.</p>';
       return;

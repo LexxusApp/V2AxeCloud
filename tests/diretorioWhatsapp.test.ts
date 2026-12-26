@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from 'node:fs';
-import { resolveDiretorioWhatsapp, resolveDiretorioPublicWhatsapp, buildDiretorioWhatsappHref } from "../lib/diretorioWhatsapp.js";
+import { resolveDiretorioWhatsapp, resolveDiretorioPublicWhatsapp, buildDiretorioWhatsappHref, isDiretorioWhatsappOpen } from "../lib/diretorioWhatsapp.js";
 
 test('perfil com WhatsApp de atendimento explícito publica WhatsApp e gera link wa.me', () => {
   const row = { nome: 'Terreiro Pedreira de Xangô', telefone: '(62) 99415-4669', whatsapp_atendimento: '62994154669', verified_at: '2026-10-21' };
@@ -45,4 +45,12 @@ test("não apresenta telefone fixo antigo como WhatsApp confirmado", () => {
   assert.equal(resolveDiretorioWhatsapp(null, "(11) 3123-4567"), null);
   assert.equal(resolveDiretorioWhatsapp(null, "01131234567"), null);
   assert.equal(resolveDiretorioWhatsapp(null, "número indisponível"), null);
+});
+
+test("oculta botão de WhatsApp no diretório das 22:00 às 08:30 (horário de Brasília)", () => {
+  assert.equal(isDiretorioWhatsappOpen(new Date("2026-11-26T06:00:00-03:00")), false);
+  assert.equal(isDiretorioWhatsappOpen(new Date("2026-11-26T08:29:00-03:00")), false);
+  assert.equal(isDiretorioWhatsappOpen(new Date("2026-11-26T08:30:00-03:00")), true);
+  assert.equal(isDiretorioWhatsappOpen(new Date("2026-11-26T21:59:00-03:00")), true);
+  assert.equal(isDiretorioWhatsappOpen(new Date("2026-11-26T22:00:00-03:00")), false);
 });

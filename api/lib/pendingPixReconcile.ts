@@ -1,10 +1,11 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { asaasGetPayment, hasAsaasConfigured } from './asaasClient.js';
+import { confirmAsaasSubscriptionPayment } from './asaasSubscription.js';
 import {
   efiPixGetCob,
   resolveEfiPixEnv,
   type EfiPixEnv,
 } from "./efiPixApi.js";
-import { activateTenantSubscription } from "./tenantOnboarding.js";
 import { normalizeBillingCycle } from "./plansCatalog.js";
 import {
   normalizePaymentStatus,
@@ -12,25 +13,28 @@ import {
   recordPaymentEvent,
 } from "./paymentEvents.js";
 
+import {confirmEfiPixSubscriptionPayment} from './efiPixSubscription.js';
+
 type PendingPixRow = {
   id: string;
   efi_pix_txid: string;
   billing_cycle?: string | null;
   pending_billing_cycle?: string | null;
   last_activated_charge_id?: string | null;
+  updated_at?: string | null;
 };
 
 type ReconcileDeps = {
   resolveEnv: () => EfiPixEnv | null;
   getCharge: typeof efiPixGetCob;
-  activate: typeof activateTenantSubscription;
+  confirm: typeof confirmEfiPixSubscriptionPayment;
   record: typeof recordPaymentEvent;
 };
 
 const defaultDeps: ReconcileDeps = {
   resolveEnv: resolveEfiPixEnv,
   getCharge: efiPixGetCob,
-  activate: activateTenantSubscription,
+  confirm: confirmEfiPixSubscriptionPayment,
   record: recordPaymentEvent,
 };
 
@@ -47,14 +51,14 @@ export async function reconcilePendingEfiPixPayments(
 ) {
   const deps = { ...defaultDeps, ...(options?.deps || {}) };
   const env = deps.resolveEnv();
-  if (!env) {
+  if (!env && !hasAsaasConfigured()) {
     return { configured: false, scanned: 0, activated: 0, pending: 0, failed: 0 };
   }
 
   const maxBatch = Math.min(50, Math.max(1, options?.maxBatch || 20));
   const { data, error } = await sb
     .from("subscriptions")
-    .select("id, efi_pix_txid, billing_cycle, pending_billing_cycle, last_activated_charge_id")
+    .select("id, efi_pix_txid, billing_cycle, pending_billing_cycle, last_activated_charge_id, updated_at")
     .not("efi_pix_txid", "is", null)
     .not("pending_billing_cycle", "is", null)
     .limit(maxBatch);
@@ -69,48 +73,50 @@ export async function reconcilePendingEfiPixPayments(
     const txid = String(row.efi_pix_txid || "").trim();
     if (!txid || String(row.last_activated_charge_id || "") === `pix:${txid}`) continue;
     const billingCycle = normalizeBillingCycle(row.pending_billing_cycle || row.billing_cycle);
+
+    // Consult the bank before expiring a charge: WhatsApp Pix remains valid for 3 days.
+    const rowAgeMs=row.updated_at?Date.now()-new Date(row.updated_at).getTime():0;
+
     try {
+      if (txid.startsWith('pay_')) {
+        const payment = await asaasGetPayment(txid);
+        const confirmation = await confirmAsaasSubscriptionPayment(sb, payment, row.id);
+        if (confirmation.paid) activated += 1;
+        else pending += 1;
+        continue;
+      }
+      // Legacy Stripe payment IDs must never be sent to Efí.
+      if (!env || txid.startsWith('pi_')) continue;
       const charge = await deps.getCharge(env, txid);
       if (charge.paid) {
-        await deps.activate(sb, row.id, {
-          chargeId: `pix:${txid}`,
-          provider: "efi_pix",
-          billingCycle,
-        });
-        await deps.record(sb, {
-          provider: "efi_pix",
-          externalId: paymentEventKey([txid, "status", "paid"]),
-          tenantId: row.id,
-          eventType: "payment_confirmed",
-          status: "paid",
-          paymentMethod: "pix",
-          billingCycle,
-          chargeId: txid,
-          message: "Pagamento PIX confirmado pela reconciliação automática.",
-          metadata: { providerStatus: charge.status, source: "scheduled_reconcile" },
-        });
+        await deps.confirm(sb,txid,{expectedTenantId:row.id,source:'scheduled_reconcile',verifyBank:async()=>charge});
         activated += 1;
       } else {
         const normalizedStatus = normalizePaymentStatus(charge.status);
-        await deps.record(sb, {
-          provider: "efi_pix",
-          externalId: paymentEventKey([txid, "status", normalizedStatus]),
-          tenantId: row.id,
-          eventType: "pix_status_checked",
-          status: normalizedStatus,
-          paymentMethod: "pix",
-          billingCycle,
-          chargeId: txid,
-          message: "Status do PIX consultado pela reconciliação automática.",
-          metadata: { providerStatus: charge.status, source: "scheduled_reconcile" },
-        });
-        if (normalizedStatus === "expired" || normalizedStatus === "cancelled") {
+        const chargeAgeMs = charge.createdAt ? Date.now() - new Date(charge.createdAt).getTime() : rowAgeMs;
+        const maxAgeMs = (charge.expirationSeconds || 86400) * 1000;
+        const isExpired = normalizedStatus === "expired" || normalizedStatus === "cancelled" || chargeAgeMs > maxAgeMs;
+
+        if (isExpired) {
           const { error: clearError } = await sb
             .from("subscriptions")
             .update({ pending_billing_cycle: null, updated_at: new Date().toISOString() })
             .eq("id", row.id)
             .eq("efi_pix_txid", txid);
           if (clearError) throw clearError;
+
+          await deps.record(sb, {
+            provider: "efi_pix",
+            externalId: paymentEventKey([txid, "status", "expired"]),
+            tenantId: row.id,
+            eventType: "pix_expired",
+            status: "expired",
+            paymentMethod: "pix",
+            billingCycle,
+            chargeId: txid,
+            message: "Cobrança PIX expirada.",
+            metadata: { providerStatus: charge.status, source: "scheduled_reconcile" },
+          });
         }
         pending += 1;
       }

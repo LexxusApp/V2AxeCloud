@@ -33,7 +33,7 @@ type OtpEntry = {
   attempts: number;
 };
 
-type Deps = { supabaseAdmin: SupabaseClient };
+type Deps = { supabaseAdmin: SupabaseClient; sendOtp?: typeof sendForgotPasswordOtpViaMeta };
 
 function otpHmacSecret(): string {
   const secret = String(
@@ -78,9 +78,13 @@ async function findAuthUserByEmail(sb: SupabaseClient, email: string) {
   return null;
 }
 
-function resolveZeladorWhatsapp(user: { user_metadata?: Record<string, unknown> | null }): string | null {
+async function resolveZeladorWhatsapp(sb: SupabaseClient, user: { id: string; user_metadata?: Record<string, unknown> | null }): Promise<string | null> {
   const raw = String(user.user_metadata?.whatsapp || "").trim();
-  return normalizeBrazilMsisdn(raw);
+  const phone = normalizeBrazilMsisdn(raw);
+  if (phone) return phone;
+  const {data,error} = await sb.from('perfil_lider').select('whatsapp').eq('id',user.id).maybeSingle();
+  if (error) throw error;
+  return normalizeBrazilMsisdn(String(data?.whatsapp || ''));
 }
 
 function phonesMatch(a: string | null, b: string | null): boolean {
@@ -114,7 +118,7 @@ async function sendForgotPasswordOtpViaMeta(
       phone,
       dedicatedName,
       language,
-      buildForgotPasswordOtpComponents(loginEmail, code)
+      buildForgotPasswordOtpComponents(loginEmail, code),{source:'forgot_password'},{sensitive:true}
     );
     console.log(`[forgot-password] template Meta (${dedicatedName}) → ${phone.slice(0, 4)}…`);
     return { ...out, channel: "template" };
@@ -130,7 +134,7 @@ async function sendForgotPasswordOtpViaMeta(
       phone,
       packedName,
       language,
-      buildForgotPasswordPackedInAvisoGeralComponents(loginEmail, code)
+      buildForgotPasswordPackedInAvisoGeralComponents(loginEmail, code),{source:'forgot_password'},{sensitive:true}
     );
     console.log(`[forgot-password] pack Meta (${packedName}) → ${phone.slice(0, 4)}…`);
     return { ...out, channel: "aviso_geral" };
@@ -142,7 +146,7 @@ async function sendForgotPasswordOtpViaMeta(
   }
 
   try {
-    const out = await sendMetaCloudText(phone, freeText);
+    const out = await sendMetaCloudText(phone, freeText,{source:'forgot_password'});
     console.log(`[forgot-password] texto Meta (janela 24h) → ${phone.slice(0, 4)}…`);
     return { ...out, channel: "text" };
   } catch (err) {
@@ -156,7 +160,7 @@ async function sendForgotPasswordOtpViaMeta(
   }
 }
 
-export function registerForgotPasswordWhatsappRoutes(app: Express, { supabaseAdmin }: Deps) {
+export function registerForgotPasswordWhatsappRoutes(app: Express, { supabaseAdmin, sendOtp = sendForgotPasswordOtpViaMeta }: Deps) {
   app.post(
     "/api/v1/auth/forgot-password/request",
     sensitiveActionRateLimit,
@@ -185,7 +189,7 @@ export function registerForgotPasswordWhatsappRoutes(app: Express, { supabaseAdm
           return res.json({ success: true, message: GENERIC_OK });
         }
 
-        const storedWhatsapp = resolveZeladorWhatsapp(authUser);
+        const storedWhatsapp = await resolveZeladorWhatsapp(supabaseAdmin, authUser);
         if (!phonesMatch(storedWhatsapp, whatsappInput)) {
           return res.json({ success: true, message: GENERIC_OK });
         }
@@ -205,7 +209,7 @@ export function registerForgotPasswordWhatsappRoutes(app: Express, { supabaseAdm
         if (otpStoreError) throw otpStoreError;
 
         try {
-          await sendForgotPasswordOtpViaMeta(whatsappInput, loginEmail, code);
+          await sendOtp(whatsappInput, loginEmail, code);
         } catch (err) {
           await supabaseAdmin.from("password_reset_whatsapp_otp").delete().eq("user_id", authUser.id);
           console.error("[forgot-password/request] WhatsApp Meta:", err instanceof Error ? err.message : err);
@@ -274,7 +278,7 @@ export function registerForgotPasswordWhatsappRoutes(app: Express, { supabaseAdm
           return res.status(403).json({ error: "Filhos de santo não usam este fluxo de recuperação." });
         }
 
-        const storedWhatsapp = resolveZeladorWhatsapp(authUser);
+        const storedWhatsapp = await resolveZeladorWhatsapp(supabaseAdmin, authUser);
         if (!phonesMatch(storedWhatsapp, whatsappInput)) {
           return res.status(400).json({ error: "Código inválido ou expirado. Solicite um novo." });
         }

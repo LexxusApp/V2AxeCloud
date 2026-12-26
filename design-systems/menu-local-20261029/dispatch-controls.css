@@ -1,0 +1,93 @@
+.dispatch-controls{margin:0 0 24px;padding:22px;border:1px solid #dce3d8;border-radius:14px;background:#fff;color:#183d2d}.dispatch-controls h2{font-size:18px;margin:0 0 5px}.dispatch-controls p{font-size:13px;line-height:1.6;margin:0 0 12px;color:#617064}.dispatch-control-row{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:13px 0;border-top:1px solid #e9ede4}.dispatch-control-row strong{display:block;font-size:14px}.dispatch-control-row small{display:block;font-size:12px;line-height:1.5;color:#6b786d;margin-top:3px}.dispatch-control-row input{flex:none;width:22px;height:22px;accent-color:#24553a;cursor:pointer}.dispatch-control-row input:focus-visible,.dispatch-cadence select:focus-visible{outline:3px solid #c2a043;outline-offset:3px}.dispatch-master{background:#f0f5e9;padding:14px;border-radius:8px;border:0;margin:14px 0}.dispatch-cadence{display:grid;gap:12px;border:1px solid #dce3d8;border-radius:9px;padding:18px;margin-top:14px}.dispatch-cadence legend{font-size:14px;font-weight:600}.dispatch-cadence label{display:grid;gap:7px;font-size:13px}.dispatch-cadence select{padding:11px;border:1px solid #cbd6c5;border-radius:8px;background:#fff;color:#183d2d;font:inherit}.dispatch-cadence small{font-size:12px;line-height:1.6;color:#657366}.dispatch-control-note{padding-top:9px;font-size:12px!important}.dispatch-control-error{color:#a3382c!important;padding:12px;background:#fff2ed;border-radius:7px}@media(max-width:600px){.dispatch-controls{padding:17px}.dispatch-cadence{padding:14px}}
+.dispatch-trigger{flex:none;white-space:nowrap;min-height:44px}
+.wf-dialog.dispatch-dialog{width:min(620px,calc(100vw - 32px));max-width:620px;max-height:calc(100dvh - 40px);overflow-y:auto;overscroll-behavior:contain}
+.dispatch-dialog .dispatch-controls{border:0;border-radius:0;padding:0;margin:20px 0 0;background:transparent}
+.dispatch-dialog .dispatch-control-row{gap:16px}
+.dispatch-dialog .dispatch-cadence{margin-top:18px}
+.dispatch-dialog .dispatch-controls p:last-child{margin-bottom:0}
+@media(max-width:640px){.dispatch-dialog{padding:22px}.page-actions:has(.dispatch-trigger){gap:10px}.dispatch-trigger{font-size:12px;padding:10px 13px}}
+
+.dispatch-settings.dispatch-controls{border:0;border-radius:0;padding:0;margin:0;background:transparent}
+.dispatch-controls h3{font-size:18px;line-height:1.5;margin:0 0 8px}
+.dispatch-settings .dispatch-controls-heading p{max-width:75ch;margin-bottom:16px}
+.dispatch-gira-schedule{padding-left:18px;border-left:2px solid #e4eadd;margin:0 0 16px 4px}
+.dispatch-gira-schedule .whats-setting:last-of-type{border-bottom:0}
+.dispatch-control-row input[role=switch]{appearance:none;-webkit-appearance:none;box-sizing:border-box;position:relative;width:48px;height:44px;min-width:48px;padding:9px 0;background-clip:content-box;border:0;border-radius:20px;background-color:#929c87;cursor:pointer;flex:none;transition:background .15s}
+.dispatch-control-row input[role=switch]::before{content:'';position:absolute;width:22px;height:22px;left:4px;top:11px;border-radius:50%;background:#fff;transition:transform .15s}
+.dispatch-control-row input[role=switch]:checked{background-color:#315f42;background-clip:content-box}
+.dispatch-control-row input[role=switch]:checked::before{transform:translateX(18px)}
+.dispatch-control-row input[role=switch]:disabled{opacity:.55;cursor:not-allowed}
+@media(prefers-reduced-motion:reduce){.dispatch-control-row input[role=switch],.dispatch-control-row input[role=switch]::before{transition:none}}
+
+.dispatch-action{display:grid;justify-items:start;gap:4px}.dispatch-action>span{font-size:11px;color:#516658;font-weight:600}.dispatch-trigger[data-active=true]{background:#e9f3e7;border-color:#b6ceb8}.dispatch-dialog select{width:100%;min-width:0}
+
+/* The caption sits above the trigger. Align the button row, not the caption. */
+.page-actions:has(> .dispatch-action) {
+  align-items: flex-end;
+  flex-shrink: 0;
+  flex-wrap: nowrap;
+}
+.page-actions:has(> .dispatch-action) > .button,
+.page-actions > .dispatch-action > .dispatch-trigger {
+  min-height: 44px;
+}
+@media (max-width: 640px) {
+  .page-actions:has(> .dispatch-action) > .button {
+    padding-inline: 10px;
+  }
+}
+@media (max-width: 380px) {
+  .page-actions > .dispatch-action > span {
+    inline-size: 0;
+    min-inline-size: 100%;
+  }
+  .page-actions > .dispatch-action > .dispatch-trigger {
+    padding-inline: 8px;
+  }
+}
+
+.wf-dialog.dispatch-dialog .dispatch-gira-schedule {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.dispatch-dialog .dispatch-gira-schedule .whats-setting {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 13px 0;
+  border-top: 1px solid #e9ede4;
+}
+.dispatch-dialog .dispatch-gira-schedule :is(strong, small) { display: block; }
+.dispatch-dialog .dispatch-gira-schedule strong { font-size: 14px; }
+.dispatch-dialog .dispatch-gira-schedule small {
+  margin-top: 3px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #617064;
+}
+.dispatch-dialog .dispatch-gira-schedule select {
+  flex: none;
+  width: auto;
+  min-width: 6rem;
+  min-height: 44px;
+  padding: 8px 10px;
+  border: 1px solid #cbd6c5;
+  border-radius: 8px;
+  background: #fff;
+  color: #183d2d;
+  font: inherit;
+}
+
+.dispatch-cadence .dispatch-frequency-option {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 1px solid #dce3d8;
+  border-radius: 8px;
+}
+.dispatch-frequency-option:has(input:checked) { background: #eef4eb; border-color: #a9bea7; }
+.dispatch-frequency-option input { flex: none; margin: 0; accent-color: #315f42; }

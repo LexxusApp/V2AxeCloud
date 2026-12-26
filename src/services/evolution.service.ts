@@ -3,6 +3,9 @@
  * Instância única compartilhada: axecloud_console_admin — todos os terreiros enviam por ela.
  */
 import { normalizeBrWhatsAppMsisdn } from "../lib/whatsappPhone";
+type OutboundGate=(kind:'evolution_text'|'evolution_template',recipient:string,payload:Record<string,unknown>)=>Promise<any>;
+let outboundGate:OutboundGate|undefined;
+export function configureEvolutionOutboundGate(gate:OutboundGate){outboundGate=gate;}
 
 export type MetaTemplateTextParam = { type: "text"; text: string };
 export type MetaTemplateImageParam = { type: "image"; image: { link: string } };
@@ -330,6 +333,7 @@ export async function sendEvolutionTextByInstance(
   const cleanInstance = evolutionInstanceName(instanceName);
   const number = String(phoneDigits).replace(/\D/g, "");
   if (!number) throw new Error("Número inválido para envio WhatsApp.");
+  const deferred=await outboundGate?.('evolution_text',number,{instanceName:cleanInstance,text});if(deferred)return deferred;
   const path = `/message/sendText/${encodeURIComponent(cleanInstance)}`;
   const res = await evolutionRequest(path, {
     method: "POST",
@@ -355,6 +359,7 @@ export async function sendEvolutionTemplateByInstance(
   const cleanInstance = evolutionInstanceName(instanceName);
   const number = String(phoneDigits).replace(/\D/g, "");
   if (!number) throw new Error("Número inválido para envio WhatsApp.");
+  const deferred=await outboundGate?.('evolution_template',number,{instanceName:cleanInstance,templateName,language,components});if(deferred)return deferred;
 
   const path = `/message/sendTemplate/${encodeURIComponent(cleanInstance)}`;
   console.log(

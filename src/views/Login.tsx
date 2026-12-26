@@ -1,22 +1,6 @@
+import MemberAccessLink from '../components/MemberAccessLink';
 import React, { useState, useEffect, useRef } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
-import {
-  Lock,
-  User,
-  Loader2,
-  KeyRound,
-  AlertCircle,
-  X,
-  Eye,
-  EyeOff,
-  ArrowRight,
-  ShieldCheck,
-  CheckCircle2,
-  Mail,
-  HelpCircle,
-  Phone,
-  FileText,
-} from 'lucide-react';
+import {LoginFrame,LoginPanels,PasswordField} from '../components/login/LoginFrame';
 import { supabase } from '../lib/supabase';
 import { cn } from '../lib/utils';
 import { writeCachedTenantIdForUser } from '../lib/tenantCache';
@@ -41,7 +25,7 @@ import {
 const FILHO_FLAG_KEY = 'axecloud_is_filho';
 const FILHO_FLAG_USER_KEY = 'axecloud_is_filho_user_id';
 
-type LoginRole = 'zelador' | 'membro';
+type LoginRole = 'zelador' | 'membro' | null;
 
 interface RestoredAccountInfo {
   isRestored: boolean;
@@ -95,7 +79,7 @@ function humanizeAuthError(err: unknown): string {
     return 'E-mail ou senha incorretos. Confira os dados e tente de novo.';
   }
   if (lower.includes('registro ou cpf incorretos') || lower.includes('identificação ou cpf') || lower.includes('invalid_credentials')) {
-    return 'Identificação ou 6 dígitos do CPF não encontrados. Confira os dados ou procure a zeladoria.';
+    return 'Identificação ou senha incorretas. Confira os dados ou procure a zeladoria.';
   }
   if (lower.includes('email not confirmed')) {
     return 'Confirme seu e-mail antes de entrar.';
@@ -159,13 +143,18 @@ function normalizeLoginPhone(input: string): string {
 }
 
 export default function Login() {
+  const [accessToken] = useState(() => typeof window === 'undefined' ? null : new URLSearchParams(window.location.hash.slice(1)).get('member-access'));
+  return accessToken !== null ? <MemberAccessLink token={accessToken} /> : <LoginForm />;
+}
+
+function LoginForm() {
   const bootMode = (() => {
-    if (typeof window === 'undefined') return 'zelador' as LoginRole;
+    if (typeof window === 'undefined') return null as LoginRole;
     const params = new URLSearchParams(window.location.search);
     const modo = params.get('modo') || params.get('mode');
     if (isFilhoLoginModeParam(modo)) return 'membro';
     if (isZeladorLoginModeParam(modo)) return 'zelador';
-    return 'zelador';
+    return null;
   })();
 
   const [role, setRole] = useState<LoginRole>(bootMode);
@@ -192,21 +181,23 @@ export default function Login() {
   const [restoredSubmitting, setRestoredSubmitting] = useState(false);
   const [restoredError, setRestoredError] = useState<string | null>(null);
 
+  const authBusyRef=useRef(false);
   const isMembro = role === 'membro';
 
   useEffect(() => {
     writeRememberLoginPreference(rememberMe);
+    if (!role) return;
     if (rememberMe) {
       if (isMembro) {
-        if (childId.trim()) writeRememberedMemberLogin(childId.trim());
+        writeRememberedMemberLogin(childId.trim());
       } else {
-        if (email.trim()) writeRememberedLoginEmail(email.trim());
+        writeRememberedLoginEmail(email.trim());
       }
     } else {
       if (isMembro) clearRememberedMemberLogin();
       else clearRememberedLoginEmail();
     }
-  }, [email, childId, rememberMe, isMembro]);
+  }, [email, childId, rememberMe, isMembro, role]);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -223,7 +214,9 @@ export default function Login() {
 
     if (!updated && !modoFilho && !modoZelador) return;
 
-    window.history.replaceState({}, document.title, ROUTES.login);
+    const cleanUrl=new URL(window.location.href);
+    cleanUrl.searchParams.delete('updated');
+    window.history.replaceState({}, document.title, cleanUrl);
 
     if (!updated) return;
 
@@ -240,63 +233,12 @@ export default function Login() {
     };
   }, []);
 
-  const closeUpdateAlert = () => {
-    if (alertHideTimerRef.current) {
-      clearTimeout(alertHideTimerRef.current);
-      alertHideTimerRef.current = null;
-    }
-    setShowAlert(false);
-  };
-
-  const forgotPasswordHref = email.trim()
-    ? `${ROUTES.forgotPassword}?email=${encodeURIComponent(email.trim())}`
-    : ROUTES.forgotPassword;
-
-  // Detecção inteligente do tipo de identificação do filho
-  const getFilhoInputDetection = (val: string) => {
-    const raw = val.trim();
-    if (!raw) {
-      return {
-        badgeClass: 'smart-input-badge',
-        badgeText: '✨ Busca inteligente',
-        hint: 'Você pode usar seu e-mail cadastrado, WhatsApp ou o código de registro da casa.',
-        isHighlight: false,
-      };
-    }
-    if (raw.includes('@')) {
-      return {
-        badgeClass: 'smart-input-badge type-email',
-        badgeText: '✉️ E-mail',
-        hint: 'Identificado por e-mail pessoal cadastrado na casa.',
-        isHighlight: true,
-      };
-    }
-    const digits = raw.replace(/\D/g, '');
-    if (raw.toUpperCase().startsWith('AXC') || raw.includes('-')) {
-      return {
-        badgeClass: 'smart-input-badge type-registro',
-        badgeText: '🆔 Registro',
-        hint: 'Identificado por código de matrícula AXC.',
-        isHighlight: true,
-      };
-    }
-    if (digits.length >= 8 && digits.length <= 13) {
-      return {
-        badgeClass: 'smart-input-badge type-whatsapp',
-        badgeText: '💬 WhatsApp',
-        hint: 'Identificado por número de WhatsApp cadastrado na corrente.',
-        isHighlight: true,
-      };
-    }
-    return {
-      badgeClass: 'smart-input-badge',
-      badgeText: '✨ Identificando...',
-      hint: 'Digite seu e-mail, WhatsApp com DDD ou matrícula AXC.',
-      isHighlight: false,
-    };
-  };
-
-  const filhoDetection = getFilhoInputDetection(childId);
+  useEffect(()=>{
+    const onBack=()=>{const params=new URLSearchParams(location.search);const value=params.get('modo')||params.get('mode');
+      setRole(isFilhoLoginModeParam(value)?'membro':isZeladorLoginModeParam(value)?'zelador':null);
+      setPassword('');setCpfPrefix('');setError(null);setRestoredAccount(null);};
+    window.addEventListener('popstate',onBack);return()=>window.removeEventListener('popstate',onBack);
+  },[]);
 
   const checkRestoredAccount = async (targetEmail: string): Promise<RestoredAccountInfo | null> => {
     const cleanEmail = targetEmail.trim().toLowerCase();
@@ -423,7 +365,12 @@ export default function Login() {
   };
 
   const switchRole = (next: LoginRole) => {
-    if (loading) return;
+    if (loading||restoredSubmitting) return;
+    const url=new URL(window.location.href);
+    url.searchParams.delete('mode');
+    if(next)url.searchParams.set('modo',next==='membro'?'filho':'zelador');else url.searchParams.delete('modo');
+    window.history.pushState({},'',url);
+    setPassword('');setCpfPrefix('');
     setRole(next);
     setError(null);
     setInfo(null);
@@ -436,7 +383,8 @@ export default function Login() {
 
   const handleAuth = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (loading) return;
+    if (authBusyRef.current||!role) return;
+    authBusyRef.current=true;
     const filhoSurface = role === 'membro';
     setLoading(true);
     setError(null);
@@ -478,8 +426,8 @@ export default function Login() {
         if (!isEmailInput && !isPhoneInput && !isValidFilhoLoginId(inputTrimmed)) {
           throw new Error('Informe seu E-mail, WhatsApp ou Registro (ex.: AXC-2021-B2CA).');
         }
-        if (cpfPrefix.length < 6) {
-          throw new Error('Digite os 6 primeiros dígitos do seu CPF.');
+        if (!cpfPrefix) {
+          throw new Error('Digite sua senha.');
         }
 
         const loginPayloadId = isEmailInput
@@ -491,14 +439,14 @@ export default function Login() {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             childId: loginPayloadId,
-            cpfPrefix,
+            password: cpfPrefix,
           }),
         });
 
         const data = await response.json();
 
         if (!response.ok) {
-          throw new Error(data.error || 'Identificação ou CPF não encontrados.');
+          throw new Error(data.error || 'Identificação ou senha incorretas.');
         }
 
         // A navegação por SIGNED_IN ocorre dentro de setSession. Marcar o
@@ -644,627 +592,21 @@ export default function Login() {
       });
       setError(msg);
     } finally {
+      authBusyRef.current=false;
       setLoading(false);
     }
   };
 
-  return (
-    <div className="axe-login-page-v2">
-      {/* Background Altar Photo in Crystal Clear Quality */}
-      <div className="axe-login-bg-photo" aria-hidden="true">
-        <img src="/login-bg-trident.png" alt="" />
-        <div className="axe-login-bg-overlay" />
-      </div>
-
-      {/* Ambient Lighting & Sacred Geometry Grid */}
-      <div className="axe-login-ambient-glow" aria-hidden="true" />
-      <div className="axe-login-bg-grid" aria-hidden="true" />
-
-      {/* Main Login Card with High Performance Border Beam */}
-      <motion.div
-        initial={{ opacity: 0, y: 14, scale: 0.99 }}
-        animate={{ opacity: 1, y: 0, scale: 1 }}
-        transition={{ duration: 0.42, ease: [0.16, 1, 0.3, 1] }}
-        className="axe-login-card"
-      >
-        {/* Magic UI / 21st.dev Golden Border Beam Runner */}
-        <div className="border-beam-track" aria-hidden="true">
-          <div className="border-beam-runner" />
-        </div>
-
-        {/* Card Header */}
-        <header className="axe-login-header">
-          <a
-            href={ROUTES.home}
-            onClick={(event) => {
-              event.preventDefault();
-              void navigateToMarketingDocument(ROUTES.home);
-            }}
-            className="axe-login-brand"
-          >
-            <img src="/axecloud-trident.png" alt="AxéCloud" width="38" height="48" />
-            <span className="axe-login-brand-title">
-              Axé<span>Cloud</span>
-            </span>
-          </a>
-          <p className="axe-login-subtitle">Acesso à sua Casa</p>
-          <h1 className="axe-login-headline">
-            {isMembro ? 'Entrar como Filho(a) de Santo' : 'Entrar como Zelador(a)'}
-            <small>
-              {isMembro
-                ? 'Acesse seus avisos, presença e obrigações da casa.'
-                : 'Gestão financeira, membros e calendário do terreiro.'}
-            </small>
-          </h1>
-        </header>
-
-        {/* Segmented Dual Role Switcher Tabs */}
-        <div className={cn('role-tabs-container', isMembro && 'membro-active')}>
-          <div className="active-pill" aria-hidden="true" />
-
-          <button
-            type="button"
-            className={cn('role-tab-btn', !isMembro && 'active')}
-            onClick={() => switchRole('zelador')}
-          >
-            <span className="tab-badge">Gestão da Casa</span>
-            <span className="tab-name">Sou Zelador(a)</span>
-          </button>
-
-          <button
-            type="button"
-            className={cn('role-tab-btn', isMembro && 'active')}
-            onClick={() => switchRole('membro')}
-          >
-            <span className="tab-badge">Corrente da Casa</span>
-            <span className="tab-name">Sou Membro(a)</span>
-          </button>
-        </div>
-
-        {/* Update alert */}
-        {showAlert && (
-          <div className="mb-4 flex items-start gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-amber-200">
-            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
-            <p className="flex-1 text-xs font-semibold leading-snug">
-              Sistema atualizado. Faça o login novamente.
-            </p>
-            <button
-              type="button"
-              onClick={closeUpdateAlert}
-              aria-label="Fechar aviso"
-              className="-mr-1 -mt-0.5 rounded-md p-1 text-amber-300 hover:text-white"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          </div>
-        )}
-
-        {/* Restored Account Password Flow */}
-        {restoredAccount ? (
-          <motion.div
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            className="mb-4 space-y-4 rounded-2xl border border-amber-500/40 bg-black/60 p-5 shadow-2xl backdrop-blur-md"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-emerald-300">
-                <CheckCircle2 className="h-3 w-3 text-emerald-400" />
-                Conta identificada & restaurada
-              </span>
-              <button
-                type="button"
-                onClick={() => {
-                  setRestoredAccount(null);
-                  setRestoredError(null);
-                  setNewRestoredPassword('');
-                  setConfirmRestoredPassword('');
-                }}
-                className="text-xs text-zinc-400 hover:text-white transition-colors"
-              >
-                Trocar e-mail
-              </button>
-            </div>
-
-            <div className="space-y-1">
-              <h3 className="text-lg font-bold text-white">
-                Axé, {formatZeladorGreeting(restoredAccount.nomeZelador)}!
-              </h3>
-              <p className="text-xs font-semibold text-amber-400">
-                {restoredAccount.nomeTerreiro}
-              </p>
-            </div>
-
-            <p className="text-xs leading-relaxed text-zinc-300">
-              Seu acesso foi restaurado com sucesso. Como a sua senha anterior precisou ser redefinida por segurança, crie sua nova senha de acesso abaixo:
-            </p>
-
-            <form onSubmit={handleSetupRestoredPassword} className="space-y-3 pt-1">
-              <div className="space-y-1.5">
-                <label className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">E-mail</label>
-                <div className="axe-login-input-shell">
-                  <Mail className="input-icon h-4 w-4" />
-                  <input
-                    type="text"
-                    disabled
-                    value={restoredAccount.email}
-                    className="opacity-70 cursor-not-allowed"
-                  />
-                </div>
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">Nova Senha</label>
-                <div className="axe-login-input-shell">
-                  <Lock className="input-icon h-4 w-4" />
-                  <input
-                    type={showRestoredPassword ? 'text' : 'password'}
-                    required
-                    value={newRestoredPassword}
-                    onChange={(e) => {
-                      setNewRestoredPassword(e.target.value);
-                      if (restoredError) setRestoredError(null);
-                    }}
-                    placeholder="Mínimo 8 caracteres com letras e números"
-                    autoComplete="new-password"
-                    style={{ paddingRight: '44px' }}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowRestoredPassword((v) => !v)}
-                    aria-label={showRestoredPassword ? 'Ocultar senha' : 'Mostrar senha'}
-                    className="toggle-pwd"
-                  >
-                    {showRestoredPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                  </button>
-                </div>
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">Confirmar Nova Senha</label>
-                <div className="axe-login-input-shell">
-                  <KeyRound className="input-icon h-4 w-4" />
-                  <input
-                    type={showRestoredPassword ? 'text' : 'password'}
-                    required
-                    value={confirmRestoredPassword}
-                    onChange={(e) => {
-                      setConfirmRestoredPassword(e.target.value);
-                      if (restoredError) setRestoredError(null);
-                    }}
-                    placeholder="Digite a nova senha novamente"
-                    autoComplete="new-password"
-                  />
-                </div>
-              </div>
-
-              {restoredError && (
-                <p className="rounded-xl border border-red-500/25 bg-red-500/10 px-3.5 py-2 text-center text-xs font-semibold text-red-300">
-                  {restoredError}
-                </p>
-              )}
-
-              <button
-                type="submit"
-                disabled={restoredSubmitting}
-                className="btn-submit-zelador"
-              >
-                {restoredSubmitting ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <>
-                    <span>Salvar nova senha e entrar</span>
-                    <ArrowRight className="h-4 w-4" />
-                  </>
-                )}
-              </button>
-            </form>
-          </motion.div>
-        ) : (
-          /* Main Authentication Forms */
-          <form onSubmit={handleAuth} className="space-y-4">
-            <AnimatePresence mode="wait">
-              {!isMembro ? (
-                /* FORM ZELADOR */
-                <motion.div
-                  key="form-zelador"
-                  initial={{ opacity: 0, x: -16 }}
-                  animate={{ opacity: 1, x: 0 }}
-                  exit={{ opacity: 0, x: 16 }}
-                  transition={{ duration: 0.24 }}
-                  className="space-y-4"
-                >
-                  {/* Email Field */}
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between">
-                      <label htmlFor="zelador-login-email" className="text-[11px] font-bold uppercase tracking-wider text-zinc-300">
-                        E-mail do Zelador
-                      </label>
-                      {checkingRestored && (
-                        <span className="flex items-center gap-1 text-[10px] text-amber-400">
-                          <Loader2 className="h-3 w-3 animate-spin" /> Verificando...
-                        </span>
-                      )}
-                    </div>
-                    <div className="axe-login-input-shell">
-                      <Mail className="input-icon h-4 w-4" />
-                      <input
-                        id="zelador-login-email"
-                        name="username"
-                        type="email"
-                        required
-                        autoComplete="username"
-                        value={email}
-                        onChange={(e) => {
-                          setEmail(e.target.value);
-                          if (error) setError(null);
-                        }}
-                        onBlur={() => {
-                          if (email.includes('@') && email.includes('.')) {
-                            void checkRestoredAccount(email);
-                          }
-                        }}
-                        placeholder="seu-email@exemplo.com"
-                      />
-                    </div>
-                  </div>
-
-                  {/* Password Field */}
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between">
-                      <label htmlFor="zelador-login-password" className="text-[11px] font-bold uppercase tracking-wider text-zinc-300">
-                        Senha
-                      </label>
-                      <a
-                        href={forgotPasswordHref}
-                        className="text-xs text-amber-400 hover:text-amber-300 transition-colors font-medium"
-                      >
-                        Esqueceu a senha?
-                      </a>
-                    </div>
-                    <div className="axe-login-input-shell">
-                      <Lock className="input-icon h-4 w-4" />
-                      <input
-                        id="zelador-login-password"
-                        name="password"
-                        type={showPassword ? 'text' : 'password'}
-                        required
-                        value={password}
-                        onChange={(e) => {
-                          setPassword(e.target.value);
-                          if (error) setError(null);
-                        }}
-                        placeholder="••••••••••••"
-                        autoComplete="current-password"
-                        style={{ paddingRight: '44px' }}
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowPassword((v) => !v)}
-                        aria-label={showPassword ? 'Ocultar senha' : 'Mostrar senha'}
-                        className="toggle-pwd"
-                      >
-                        {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Remember Me & Session Info */}
-                  <div className="flex items-center justify-between text-xs text-zinc-400 pt-0.5">
-                    <label className="inline-flex items-center gap-2 cursor-pointer select-none">
-                      <input
-                        type="checkbox"
-                        checked={rememberMe}
-                        onChange={(e) => {
-                          const checked = e.target.checked;
-                          setRememberMe(checked);
-                          if (!checked) clearRememberedLoginEmail();
-                        }}
-                        className="accent-[#c48a00] h-4 w-4 rounded cursor-pointer"
-                      />
-                      <span>Lembrar meu e-mail</span>
-                    </label>
-                    <span className="text-[11px] text-zinc-500">Sessão segura</span>
-                  </div>
-
-                  {/* Submit Zelador */}
-                  <button
-                    type="submit"
-                    disabled={loading}
-                    className="btn-submit-zelador"
-                  >
-                    {loading ? (
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                    ) : (
-                      <>
-                        <span>Entrar na Zeladoria</span>
-                        <ArrowRight className="h-4 w-4" />
-                      </>
-                    )}
-                  </button>
-                </motion.div>
-              ) : (
-                /* FORM MEMBRO (NOVO MÉTODO INTELIGENTE) */
-                <motion.div
-                  key="form-membro"
-                  initial={{ opacity: 0, x: 16 }}
-                  animate={{ opacity: 1, x: 0 }}
-                  exit={{ opacity: 0, x: -16 }}
-                  transition={{ duration: 0.24 }}
-                  className="space-y-4"
-                >
-                  {/* Smart Identifier Input */}
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between">
-                      <label className="text-[11px] font-bold uppercase tracking-wider text-zinc-300">
-                        E-mail, WhatsApp ou Registro
-                      </label>
-                      <button
-                        type="button"
-                        onClick={() => setShowHelpModal(true)}
-                        className="inline-flex items-center gap-1 text-xs text-amber-400 hover:text-amber-300 transition-colors font-medium"
-                      >
-                        <HelpCircle className="h-3.5 w-3.5" />
-                        <span>Como entrar?</span>
-                      </button>
-                    </div>
-                    <div className="axe-login-input-shell">
-                      <User className="input-icon h-4 w-4" />
-                      <input
-                        type="text"
-                        required
-                        autoComplete="username"
-                        autoCapitalize="none"
-                        spellCheck={false}
-                        value={childId}
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          if (!val.includes('@') && val.toUpperCase().startsWith('AXC')) {
-                            setChildId(normalizeFilhoLoginIdInput(val));
-                          } else {
-                            setChildId(val);
-                          }
-                          if (error) setError(null);
-                        }}
-                        placeholder="seuemail@gmail.com, celular ou AXC-..."
-                        style={{ paddingRight: '142px' }}
-                      />
-                      <span className={filhoDetection.badgeClass}>
-                        {filhoDetection.badgeText}
-                      </span>
-                    </div>
-                    <p
-                      className={cn(
-                        'text-[11px] leading-snug transition-colors',
-                        filhoDetection.isHighlight ? 'text-amber-400 font-medium' : 'text-zinc-400'
-                      )}
-                    >
-                      {filhoDetection.hint}
-                    </p>
-                  </div>
-
-                  {/* CPF 6-Digit Password with Visual Dots */}
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2">
-                        <label className="text-[11px] font-bold uppercase tracking-wider text-zinc-300">
-                          Senha de Acesso
-                        </label>
-                        <span className="cpf-pill">6 Primeiros dígitos do CPF</span>
-                      </div>
-                      <span
-                        className={cn(
-                          'cpf-counter',
-                          cpfPrefix.length === 6 && 'complete'
-                        )}
-                      >
-                        {cpfPrefix.length}/6
-                      </span>
-                    </div>
-                    <div className="axe-login-input-shell">
-                      <Lock className="input-icon h-4 w-4" />
-                      <input
-                        type={showPassword ? 'text' : 'password'}
-                        required
-                        maxLength={6}
-                        inputMode="numeric"
-                        autoComplete="current-password"
-                        value={cpfPrefix}
-                        onChange={(e) => {
-                          const digits = e.target.value.replace(/\D/g, '').slice(0, 6);
-                          setCpfPrefix(digits);
-                          if (error) setError(null);
-                        }}
-                        placeholder="Ex: 123456"
-                        style={{ paddingRight: '44px', letterSpacing: '0.15em' }}
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowPassword((v) => !v)}
-                        aria-label={showPassword ? 'Ocultar senha' : 'Mostrar senha'}
-                        className="toggle-pwd"
-                      >
-                        {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                      </button>
-                    </div>
-
-                    {/* Visual 6 Dots Row */}
-                    <div className="cpf-dots-row" aria-hidden="true">
-                      {Array.from({ length: 6 }).map((_, idx) => (
-                        <span
-                          key={idx}
-                          className={cn(
-                            'cpf-dot',
-                            idx < cpfPrefix.length && (cpfPrefix.length === 6 ? 'completed' : 'filled')
-                          )}
-                        />
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* Remember Me & Session Info Membro */}
-                  <div className="flex items-center justify-between text-xs text-zinc-400 pt-0.5">
-                    <label className="inline-flex items-center gap-2 cursor-pointer select-none">
-                      <input
-                        type="checkbox"
-                        checked={rememberMe}
-                        onChange={(e) => {
-                          const checked = e.target.checked;
-                          setRememberMe(checked);
-                          if (!checked) clearRememberedMemberLogin();
-                        }}
-                        className="accent-[#c48a00] h-4 w-4 rounded cursor-pointer"
-                      />
-                      <span>Lembrar meu acesso neste aparelho</span>
-                    </label>
-                    <span className="text-[11px] text-zinc-500">Sessão segura</span>
-                  </div>
-
-                  {/* Footer note */}
-                  <div className="flex items-center justify-between text-xs text-zinc-400 pt-0.5">
-                    <span className="text-[11px] text-zinc-400">
-                      Acesso exclusivo à sua corrente e avisos
-                    </span>
-                    <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-400">
-                      <CheckCircle2 className="h-3 w-3" />
-                      Busca inteligente ativa
-                    </span>
-                  </div>
-
-                  {/* Submit Membro */}
-                  <button
-                    type="submit"
-                    disabled={loading}
-                    className="btn-submit-membro"
-                  >
-                    {loading ? (
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                    ) : (
-                      <>
-                        <span>Acessar Portal do Membro</span>
-                        <ArrowRight className="h-4 w-4" />
-                      </>
-                    )}
-                  </button>
-                </motion.div>
-              )}
-            </AnimatePresence>
-
-            {/* Error & Info Feedback */}
-            {error && (
-              <motion.div
-                initial={{ opacity: 0, y: -4 }}
-                animate={{ opacity: 1, y: 0 }}
-                className="rounded-xl border border-red-500/30 bg-red-500/10 px-3.5 py-2.5 text-center text-xs font-semibold text-red-200"
-              >
-                {error}
-              </motion.div>
-            )}
-
-            {info && (
-              <motion.div
-                initial={{ opacity: 0, y: -4 }}
-                animate={{ opacity: 1, y: 0 }}
-                className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-center text-xs font-semibold text-amber-200"
-              >
-                {info}
-              </motion.div>
-            )}
-          </form>
-        )}
-
-        {/* Card Footer */}
-        <footer className="axe-login-card-footer">
-          <div className="security-badge">
-            <ShieldCheck />
-            <span>Ambiente protegido · Dados isolados por casa</span>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => setShowHelpModal(true)}
-            className="first-access-link"
-          >
-            Primeiro acesso à plataforma? <strong>Como funciona</strong>
-          </button>
-        </footer>
-      </motion.div>
-
-      {/* Modal de Ajuda / Instruções de Acesso */}
-      {showHelpModal && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm"
-          onClick={() => setShowHelpModal(false)}
-        >
-          <motion.div
-            initial={{ opacity: 0, scale: 0.95 }}
-            animate={{ opacity: 1, scale: 1 }}
-            exit={{ opacity: 0, scale: 0.95 }}
-            onClick={(e) => e.stopPropagation()}
-            className="relative w-full max-w-md rounded-2xl border border-white/10 bg-[#12100e] p-6 shadow-2xl text-left"
-          >
-            <button
-              type="button"
-              onClick={() => setShowHelpModal(false)}
-              className="absolute right-4 top-4 rounded-full bg-white/5 p-1.5 text-zinc-400 hover:bg-white/10 hover:text-white"
-            >
-              <X className="h-4 w-4" />
-            </button>
-
-            <h3 className="text-lg font-bold text-white mb-2">
-              Como funciona o acesso?
-            </h3>
-            <p className="text-xs text-zinc-400 mb-4">
-              Cada perfil possui um formato seguro e simplificado de entrada:
-            </p>
-
-            <div className="space-y-3">
-              <div className="rounded-xl border border-white/5 bg-white/[0.03] p-3 flex gap-3">
-                <div className="mt-0.5 text-amber-400">
-                  <User className="h-5 w-5" />
-                </div>
-                <div>
-                  <h4 className="text-xs font-bold text-white">Sou Membro (Filho de Santo)</h4>
-                  <p className="text-[11px] text-zinc-300 mt-0.5 leading-relaxed">
-                    Você pode digitar seu <strong>E-mail</strong>, seu <strong>WhatsApp com DDD</strong> ou a <strong>Matrícula AXC</strong> entregue pelo terreiro.
-                  </p>
-                  <p className="text-[11px] text-amber-300/90 mt-1">
-                    Sua senha é sempre os <strong>6 primeiros dígitos do seu CPF</strong> (sem pontos nem traço).
-                  </p>
-                </div>
-              </div>
-
-              <div className="rounded-xl border border-white/5 bg-white/[0.03] p-3 flex gap-3">
-                <div className="mt-0.5 text-emerald-400">
-                  <Lock className="h-5 w-5" />
-                </div>
-                <div>
-                  <h4 className="text-xs font-bold text-white">Sou Zelador(a) da Casa</h4>
-                  <p className="text-[11px] text-zinc-300 mt-0.5 leading-relaxed">
-                    Utilize o e-mail cadastrado na criação do terreiro e sua senha pessoal definida no cadastro.
-                  </p>
-                </div>
-              </div>
-            </div>
-
-            <div className="mt-5 pt-4 border-t border-white/10 flex items-center justify-between text-xs">
-              <a
-                href={ROUTES.instrucoesMembro}
-                className="text-amber-400 hover:underline"
-              >
-                Guia detalhado do membro
-              </a>
-              <a
-                href="https://wa.me/5511920033501?text=Ol%C3%A1%2C%20preciso%20de%20ajuda%20para%20acessar%20o%20Ax%C3%A9Cloud"
-                target="_blank"
-                rel="noreferrer"
-                className="text-zinc-400 hover:text-white"
-              >
-                Suporte no WhatsApp
-              </a>
-            </div>
-          </motion.div>
-        </div>
-      )}
-    </div>
-  );
+  return <LoginFrame><LoginPanels role={role} onChoose={switchRole} email={email} setEmail={setEmail}
+    memberId={childId} setMemberId={setChildId} password={password} setPassword={setPassword}
+    memberPassword={cpfPrefix} setMemberPassword={setCpfPrefix} remember={rememberMe} setRemember={setRememberMe}
+    busy={loading||restoredSubmitting} error={error} info={info} updated={showAlert} onSubmit={handleAuth}
+    onEmailBlur={()=>{void checkRestoredAccount(email);}}
+    restored={restoredAccount?<form onSubmit={handleSetupRestoredPassword}>
+      <p className="help-box">Bem-vindo(a), {formatZeladorGreeting(restoredAccount.nomeZelador)}. Defina uma senha para retomar o acesso à sua casa.</p>
+      <PasswordField id="restored-password" label="Nova senha" value={newRestoredPassword} onChange={setNewRestoredPassword} autoComplete="new-password" disabled={restoredSubmitting}/>
+      <PasswordField id="restored-confirm" label="Confirme a nova senha" value={confirmRestoredPassword} onChange={setConfirmRestoredPassword} autoComplete="new-password" disabled={restoredSubmitting}/>
+      {restoredError&&<p className="error" role="alert">{restoredError}</p>}
+      <button className="submit" disabled={restoredSubmitting}>{restoredSubmitting?'Salvando…':'Definir senha e entrar'}</button>
+    </form>:undefined}/></LoginFrame>;
 }

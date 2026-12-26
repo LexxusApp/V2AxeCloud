@@ -101,6 +101,7 @@ export type ZeladorNavEntry =
   | { type: 'item'; item: AppNavItem }
   | { type: 'casa'; label: string; icon: LucideIcon; items: AppNavItem[] }
   | { type: 'financial'; label: string; icon: LucideIcon; items: AppNavItem[] }
+  | { type: 'library'; label: string; icon: LucideIcon; items: AppNavItem[] }
   | { type: 'management'; label: string; icon: LucideIcon; items: AppNavItem[] };
 
 /** Mapeia id de navegação para feature de plano (sub-rotas do financeiro → `financial`). */
@@ -158,7 +159,8 @@ export function buildZeladorNavItems(tradicao?: string | null): AppNavItem[] {
 
 /** Menu do zelador com grupos «Casa» e «Financeiro» para caber sem scroll horizontal. */
 export function buildZeladorNavEntries(tradicao?: string | null, tenantId?: string | null, userEmail?: string | null): ZeladorNavEntry[] {
-  const items = buildZeladorNavItems(tradicao);
+  const items = [...buildZeladorNavItems(tradicao)];
+  if(tenantId==='fad75b91-d2eb-4805-b5a3-c19e8a073bed')items.splice(2,0,{id:'care',label:'Consulentes e atendimentos',icon:HandHeart});
   const casaSet = new Set<string>(ZELADOR_CASA_CHILD_IDS);
   const managementSet = new Set<string>(ZELADOR_MANAGEMENT_CHILD_IDS);
   const casaItems = ZELADOR_CASA_CHILD_IDS.map((id) => items.find((i) => i.id === id)).filter(

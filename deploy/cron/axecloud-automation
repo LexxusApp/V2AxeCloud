@@ -1,0 +1,4 @@
+SHELL=/bin/sh
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+*/5 * * * * root cd /var/www/axecloud && /usr/bin/flock -n /run/axecloud-maintenance.lock /usr/bin/node scripts/vps-automation.mjs maintenance >> /var/log/axecloud/automation.log 2>&1
+*/5 * * * * root cd /var/www/axecloud && /usr/bin/flock -n /run/axecloud-whatsapp.lock /usr/bin/node scripts/vps-automation.mjs dispatch >> /var/log/axecloud/automation.log 2>&1

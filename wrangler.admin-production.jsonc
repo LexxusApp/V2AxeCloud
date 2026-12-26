@@ -4,6 +4,9 @@
   "main": "cloudflare/admin-shell-worker.js",
   "compatibility_date": "2026-09-27",
   "workers_dev": false,
+  "vars": {
+    "API_ORIGIN": "vps"
+  },
   "assets": {
     "directory": "./axecloud-admin/dist",
     "binding": "ASSETS",
@@ -14,12 +17,6 @@
     {
       "pattern": "admin.axecloud.com.br/*",
       "zone_name": "axecloud.com.br"
-    }
-  ],
-  "services": [
-    {
-      "binding": "API",
-      "service": "axecloud-api-staging"
     }
   ]
 }

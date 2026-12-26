@@ -1,3 +1,4 @@
+import { hasInternationalPrefix, internationalPhone } from '../../lib/memberPhone.js';
 /**
  * Mensagem de boas-vindas enviada por WhatsApp (instância do console admin)
  * sempre que um terreiro é criado em /api/admin/create-tenant.
@@ -144,6 +145,7 @@ export function renderWelcomeMessage(
  * pela Evolution. Devolve null se o número não tiver dígitos suficientes.
  */
 export function normalizeBrazilMsisdn(raw: string): string | null {
+  if (hasInternationalPrefix(raw)) return internationalPhone(raw)?.slice(1) || null;
   const digits = String(raw || "").replace(/\D/g, "");
   if (!digits) return null;
   if (digits.length === 10 || digits.length === 11) return `55${digits}`;

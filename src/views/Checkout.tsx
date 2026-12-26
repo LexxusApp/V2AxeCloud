@@ -22,8 +22,8 @@ function readBillingCycleFromUrl(): 'monthly' | 'annual' {
 
 /** Checkout do cadastro (passo 2 após /register). Renovação usa /assinatura/renovar. */
 export default function Checkout() {
-  const { premium: landingPrice } = usePlansCatalog();
   const tenantId = readTenantFromUrl();
+  const { premium: landingPrice } = usePlansCatalog({ tenantId: tenantId || "" });
   const billingCycle = readBillingCycleFromUrl();
 
   if (!tenantId) {

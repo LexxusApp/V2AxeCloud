@@ -7,7 +7,7 @@ export async function authFetch(input:RequestInfo|URL,init:RequestInit={},token?
  const url=typeof input==='string'?input:input instanceof URL?input.toString():input.url,method=init.method||(typeof input==='object'&&'method' in input?input.method:'GET');
  // Chat owns its in-thread pending, upload and error states. Never open a global
  // activities drawer just to open/read/send a conversation.
- if(!/^(POST|PUT|PATCH|DELETE)$/i.test(method)||/\/api\/v1\/chat(?:\/|\?)|telemetry|interface-access|\/read$/.test(url)){let response=await baseAuthFetch(input,init,token,transport);if(method.toUpperCase()==='GET'&&[500,502,503,504].includes(response.status)){await response.body?.cancel().catch(()=>{});response=await baseAuthFetch(input,init,token,transport);}return response;}
+ if(!/^(POST|PUT|PATCH|DELETE)$/i.test(method)||/\/api\/v1\/chat(?:\/|\?)|\/filho\/change-password$|telemetry|interface-access|\/read$/.test(url)){let response=await baseAuthFetch(input,init,token,transport);if(method.toUpperCase()==='GET'&&[500,502,503,504].includes(response.status)){await response.body?.cancel().catch(()=>{});response=await baseAuthFetch(input,init,token,transport);}return response;}
  const label=labels.find(([pattern])=>pattern.test(url))?.[1]||'Confirmando sua solicitação',operation=operations.begin(label);
  let file=init.body instanceof File?init.body:null,encoded=false;
  if(typeof init.body==='string'){try{encoded=!!JSON.parse(init.body).fileData;}catch{/* Non-JSON bodies still use the authenticated request. */}}

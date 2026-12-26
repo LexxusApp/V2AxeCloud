@@ -22,12 +22,17 @@ import { recordPaymentEvent, paymentEventKey } from "./paymentEvents.js";
 import { normalizeBillingCycle } from "./plansCatalog.js";
 import { sendMetaCloudTemplate } from "./metaCloudSend.js";
 import { resolveMetaTemplateLanguage } from "./whatsappMetaCloud.js";
+import { isEfiMensalidadePilot, processarBaixaAutomaticaMensalidade } from "./efiMensalidadePilot.js";
+import { registerPhoneVerificationRoutes, registrationPhoneService, registrationPhoneRequired, registrationSession } from './registerPhoneVerification.js';
+
+import {confirmEfiPixSubscriptionPayment} from './efiPixSubscription.js';
 
 type Deps = {
   supabaseAdmin: SupabaseClient;
 };
 
 export function registerOnboardingRoutes(app: Express, { supabaseAdmin }: Deps) {
+  registerPhoneVerificationRoutes(app, supabaseAdmin);
   app.get("/api/v1/public/cep/:cep", apiReadRateLimit, async (req: Request, res: Response) => {
     const cep = String(req.params.cep || "").replace(/\D/g, "").slice(0, 8);
     if (!/^\d{8}$/.test(cep)) return res.status(400).json({ error: "Informe um CEP com 8 números." });
@@ -72,7 +77,7 @@ export function registerOnboardingRoutes(app: Express, { supabaseAdmin }: Deps) 
     const exposure = await checkPasswordExposure(password);
     if (exposure === "compromised") {
       return res.status(400).json({
-        error: "Esta senha já apareceu em vazamentos conhecidos. Escolha uma senha diferente.",
+        error: "Essa senha é fraca. Escolha uma senha mais segura.",
       });
     }
     // Indisponibilidade externa não bloqueia a conta; a política local continua obrigatória.
@@ -163,7 +168,7 @@ export function registerOnboardingRoutes(app: Express, { supabaseAdmin }: Deps) 
       const exposure = await checkPasswordExposure(newPassword);
       if (exposure === "compromised") {
         return res.status(400).json({
-          error: "Esta senha já apareceu em vazamentos conhecidos. Escolha uma senha diferente.",
+          error: "Essa senha é fraca. Escolha uma senha mais segura.",
         });
       }
 
@@ -239,6 +244,8 @@ export function registerOnboardingRoutes(app: Express, { supabaseAdmin }: Deps) 
   });
 
   app.post("/api/v1/auth/register", authRateLimit, async (req: Request, res: Response) => {
+    let phoneProofConsumed = false;
+    res.set('Cache-Control','no-store');
     try {
       const {
         email,
@@ -246,6 +253,7 @@ export function registerOnboardingRoutes(app: Express, { supabaseAdmin }: Deps) 
         nome_terreiro,
         nome_zelador,
         whatsapp,
+        whatsapp_publico,
         billingCycle,
         conversion,
         claimId,
@@ -261,6 +269,11 @@ export function registerOnboardingRoutes(app: Express, { supabaseAdmin }: Deps) 
       } = req.body || {};
       const approvedClaimId = String(claimId || "").trim();
       const claimActivation = Boolean(approvedClaimId);
+      const versionTwo = req.body?.registrationVersion === 2;
+      if (!claimActivation && (registrationPhoneRequired() || versionTwo || req.body?.phoneVerificationToken)) {
+        await registrationPhoneService(supabaseAdmin).consume(whatsapp, req.body?.phoneVerificationToken);
+        phoneProofConsumed = true;
+      }
       const result = claimActivation
         ? await registerApprovedClaimTenant(
             supabaseAdmin,
@@ -275,7 +288,9 @@ export function registerOnboardingRoutes(app: Express, { supabaseAdmin }: Deps) 
               nome_terreiro,
               nome_zelador,
               whatsapp,
-              billingCycle,
+              whatsapp_publico,
+              acceptedTermsVersion: versionTwo && req.body?.terms === "on" ? req.body?.acceptedTermsVersion : undefined,
+              billingCycle: versionTwo ? "monthly" : billingCycle,
               cep,
               endereco,
               numero,
@@ -339,15 +354,11 @@ export function registerOnboardingRoutes(app: Express, { supabaseAdmin }: Deps) 
         userId: result.userId,
       });
 
-      if (!claimActivation && !resolveEfiEnv()) {
-        return res.status(503).json({
-          error:
-            "Cadastro criado, mas o checkout EFI não está disponível. Configure EFI_CLIENT_ID e EFI_CLIENT_SECRET.",
-          tenantId: result.tenantId,
-          subscriptionStatus: result.subscriptionStatus,
-        });
-      }
-
+      // Authentication failure must not turn an already-created account into
+      // a failed registration that the visitor submits again.
+      const session = req.body?.autoLogin === true && !claimActivation
+        ? await registrationSession(result.email, String(password)).catch(() => null)
+        : null;
       res.status(201).json({
         success: true,
         tenantId: result.tenantId,
@@ -361,11 +372,12 @@ export function registerOnboardingRoutes(app: Express, { supabaseAdmin }: Deps) 
         dashboardPath: '/dashboard',
         claimLinked,
         radarPublished: result.radarPublished,
+        ...(req.body?.autoLogin === true ? { session, loginRequired: !session } : {}),
       });
     } catch (err: any) {
       const status = Number(err?.status) || 500;
       console.error("[register]", err?.message || err);
-      res.status(status).json({ error: safeErrorMessage(err, "Erro ao cadastrar terreiro.") });
+      res.status(status).json({ error: safeErrorMessage(err, "Erro ao cadastrar terreiro."), ...(err?.code?.startsWith('PHONE_VERIFICATION_') ? {code:err.code} : {}), ...(phoneProofConsumed ? {requiresPhoneVerification:true} : {}) });
     }
   });
 
@@ -396,7 +408,8 @@ export function registerOnboardingRoutes(app: Express, { supabaseAdmin }: Deps) 
     }
   });
 
-  app.post("/api/webhooks/efi", webhookRateLimit, async (req: Request, res: Response) => {
+  app.get(["/api/webhooks/efi","/api/webhooks/efi/pix"], (_req,res)=>res.status(200).send("OK"));
+  app.post(["/api/webhooks/efi","/api/webhooks/efi/pix"], webhookRateLimit, async (req: Request, res: Response) => {
     try {
       // 1. Webhook oficial Pix Efí (Banco Central)
       if (req.body && Array.isArray(req.body.pix)) {
@@ -406,61 +419,40 @@ export function registerOnboardingRoutes(app: Express, { supabaseAdmin }: Deps) 
           return res.status(200).send("OK");
         }
 
+        if (!verifyEfiWebhook(req)) return res.status(401).send("Unauthorized");
+
         for (const pixItem of pixList) {
           const txid = String(pixItem?.txid || "").trim();
           if (!txid) continue;
 
           console.log(`[EFI PIX WEBHOOK] Processando Pix txid=${txid}`);
-          let { data: sub } = await supabaseAdmin
-            .from("subscriptions")
-            .select("id, status, plan, expires_at, billing_cycle, pending_billing_cycle, efi_pix_txid, last_activated_charge_id")
-            .or(`efi_pix_txid.eq.${txid},efi_charge_id.eq.pix:${txid}`)
+
+          // Checagem de Mensalidade de Membro (Piloto Efí isolado para vendasmercadolivrev1@gmail.com)
+          const { data: memberEvent } = await supabaseAdmin
+            .from("payment_webhook_events")
+            .select("*")
+            .eq("provider", "efi_pix_mensalidade")
+            .eq("charge_id", txid)
+            .order("occurred_at", { ascending: false })
+            .limit(1)
             .maybeSingle();
 
-          if (!sub) {
-            const { data: event } = await supabaseAdmin
-              .from("payment_webhook_events")
-              .select("tenant_id")
-              .eq("provider", "efi_pix")
-              .eq("charge_id", txid)
-              .not("tenant_id", "is", null)
-              .order("occurred_at", { ascending: false })
-              .limit(1)
-              .maybeSingle();
-            if (event?.tenant_id) {
-              const fallback = await supabaseAdmin
-                .from("subscriptions")
-                .select("id, status, plan, expires_at, billing_cycle, pending_billing_cycle, efi_pix_txid, last_activated_charge_id")
-                .eq("id", event.tenant_id)
-                .maybeSingle();
-              sub = fallback.data;
-            }
+          if (memberEvent && isEfiMensalidadePilot(memberEvent.tenant_id)) {
+            console.log(`[EFI PIX WEBHOOK] Mensalidade de membro identificada no piloto para txid=${txid}`);
+            const settlement = await processarBaixaAutomaticaMensalidade({
+              supabaseAdmin,
+              txid,
+              pixItem,
+              memberEvent,
+            });
+            if (!settlement.success) return res.status(503).json({error:"Confirmação bancária pendente de conciliação."});
+            continue;
           }
 
-          if (sub && String(sub.last_activated_charge_id || "") !== `pix:${txid}`) {
-            const billingCycle = normalizeBillingCycle(sub.pending_billing_cycle || sub.billing_cycle);
-            const valorNum = Number(pixItem?.valor) || 0;
-            const amountCents = valorNum > 0 ? Math.round(valorNum * 100) : 6990;
-
-            await activateTenantSubscription(supabaseAdmin, sub.id, {
-              chargeId: `pix:${txid}`,
-              provider: "efi_pix",
-              billingCycle,
-            });
-
-            await recordPaymentEvent(supabaseAdmin, {
-              provider: "efi_pix",
-              externalId: paymentEventKey([txid, "status", "paid"]),
-              tenantId: sub.id,
-              eventType: "payment_confirmed",
-              status: "paid",
-              paymentMethod: "pix",
-              amountCents,
-              billingCycle,
-              chargeId: txid,
-              message: "Pagamento PIX confirmado via webhook da Efí.",
-              metadata: { pixItem },
-            });
+          const confirmation = await confirmEfiPixSubscriptionPayment(supabaseAdmin,txid,{source:'efi_webhook'});
+          if (confirmation.paid && !confirmation.replayed) {
+            const sub={id:confirmation.tenantId!};
+            const amountCents=confirmation.amountCents!;
 
             // Envia template WhatsApp de confirmação
             try {

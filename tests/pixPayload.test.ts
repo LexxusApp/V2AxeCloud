@@ -1,9 +1,20 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { buildPixPayload, normalizePixKey, pixCrc16 } from '../src/lib/pixPayload.ts';
+import { buildPixPayload, normalizePixKey, pixCrc16, assertPixPayload } from '../src/lib/pixPayload.ts';
 import { buildPixPayload as buildApiPixPayload } from '../api/lib/pixPayload.ts';
 const config = { chave_pix: 'casa@example.invalid', tipo_chave: 'email', nome_beneficiario: 'Ilê Axé São João', cidade: 'São Paulo' };
+test('código fornecido pelo banco precisa ter estrutura, CRC e valor compatíveis',()=>{
+  const code=buildPixPayload(config,100.25,'***','Mensalidade');
+  assert.doesNotThrow(()=>assertPixPayload(code,100.25));
+  assert.throws(()=>assertPixPayload(code,100.26));
+  assert.throws(()=>assertPixPayload(code.slice(0,-1)+'X',100.25));
+  assert.throws(()=>assertPixPayload(code+'\n',100.25));
+  const wrong=code.replace('5303986','5303840').slice(0,-4);
+  assert.throws(()=>assertPixPayload(wrong+pixCrc16(wrong),100.25));
+  const integer=buildPixPayload(config,100,'***','Mensalidade').replace('5406100.00','5403100').slice(0,-4);
+  assert.doesNotThrow(()=>assertPixPayload(integer+pixCrc16(integer),100));
+});
 function fields(payload: string) {
   const result: Record<string, string> = {};
   for (let index = 0; index < payload.length;) {
@@ -37,7 +48,7 @@ test('terminal sem identificador preserva *** e não inventa um identificador ig
   assert.equal(fields(fields(buildPixPayload(config, 3.5, '', ''))['62'])['05'], '***');
 });
 test('CPF/CNPJ e telefone formatados são serializados no formato da chave', () => {
-  for (const [type, input, expected] of [['cpf','123.456.789-09','12345678909'],['cnpj','12.345.678/0001-90','12345678000190'],['celular','(11) 91234-5678','+5511912345678']]) {
+  for (const [type, input, expected] of [['cpf','123.456.789-09','12345678909'],['cnpj','00.038.166/0001-05','00038166000105'],['celular','(11) 91234-5678','+5511912345678']]) {
     const payload = buildPixPayload({ ...config, tipo_chave: type, chave_pix: input }, 1, 'A1', '');
     assert.equal(fields(fields(payload)['26'])['01'], expected);
   }

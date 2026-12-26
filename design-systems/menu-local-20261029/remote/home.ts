@@ -1,3 +1,5 @@
+import {notificationTab,notificationTitle} from '../notificationRouting';
+import {refreshNotificationFeed,confirmNotificationReads} from '../notificationFeed';
 import { Users, ReceiptText } from 'lucide-react';
 import { previewSession, request, scoped } from './session';
 import { registerLoader, registerWriter, publishValue, readValue, refreshResource, ensureResource } from './runtime';
@@ -40,20 +42,6 @@ registerWriter('preceitoId',async(next,before)=>{
   }
   await refreshResource('preceito');
 });
-const notificationTabs=new Set(['dashboard','calendar','financial','financial-mensalidades','obligations','library','mural','chat']);
-function notificationTab(row:any){
-  const direct=String(row.link||'').trim().replace(/^.*#/,'').replace(/^\//,'');
-  if(notificationTabs.has(direct))return direct;
-  const kind=String(row.tipo||'');
-  return /bibliotec/i.test(kind)?'library':/gira/i.test(kind)?'calendar':/financeir|mensal/i.test(kind)?'financial-mensalidades':/obrig|preceito/i.test(kind)?'obligations':'dashboard';
-}
-function notificationTitle(row:any){
-  if(String(row.titulo||'').trim())return String(row.titulo).trim();
-  const kind=String(row.tipo||'');
-  if (kind === 'gira_presenca_confirmada') return 'Presença confirmada na gira';
-  if (kind === 'gira_presenca_solicitada') return 'Pedido de presença na gira';
-  return /bibliotec/i.test(kind)?'Nova atividade na Biblioteca':/preceito|orienta/i.test(kind)?'Pedido de orientação':/gira/i.test(kind)?'Atualização de gira':/financeir|mensal/i.test(kind)?'Atualização financeira':'Novo aviso da casa';
-}
 const notificationDate = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Sao_Paulo' });
 type Notice = HouseNotification & { createdAt: string };
 const timestamp = (value: string) => value && Number.isFinite(Date.parse(value)) ? notificationDate.format(new Date(value)) : 'Data não informada';
@@ -67,28 +55,38 @@ registerLoader('notifications', async () => {
     scoped('/api/v1/financial/comprovantes/eventos'),
     scoped('/api/v1/birthdays/inbox'),
   ];
-  const results = await Promise.allSettled(paths.map(path => request(path)));
-  if (results.every(result => result.status === 'rejected')) throw new Error('Não foi possível consultar as notificações.');
-  const rows: Notice[] = results.flatMap((result, index) => {
-    if (result.status !== 'fulfilled' || !Array.isArray(result.value.data)) return [];
-    return result.value.data.map((row: any) => ({
-      id: index === 3 ? 'birthday:' + row.id : index === 0 ? 'aviso:' + row.id : row.id,
-      title: index === 0 ? notificationTitle(row) : row.title,
-      description: index === 0 ? row.mensagem || row.descricao || '' : row.body,
-      time: timestamp(row.created_at), createdAt: row.created_at,
-      tab: index === 3 ? 'dashboard' : index === 0 ? notificationTab(row) : row.target || 'suporte',
-      ticketId: row.ticketId, read: row.lida === true || row.read === true,
-    }));
+  const isCurrent=()=>{try{const current=previewSession();return current.userId===scope.userId&&current.tenantId===scope.tenantId;}catch{return false;}};
+  await refreshNotificationFeed<Notice>({
+    isCurrent,
+    onWarning:message=>publishValue('notificationWarning',message),
+    getItems:()=>readValue<Notice[]>('notifications')||[],
+    publish:items=>publishValue('notifications',items),
+    readState:()=>request(scoped('/api/notifications/read-state')),
+    sources:paths.map((path,index)=>({
+      prefix:['aviso:','suporte:','comprovante:','birthday:'][index],
+      load:()=>request(path),
+      map:(row:any)=>({
+        id:index===0?'aviso:'+row.id:index===3?'birthday:'+row.id:row.id,
+        title:index===0?notificationTitle(row):row.title,
+        description:index===0?row.mensagem||row.descricao||'':row.body,
+        time:timestamp(row.created_at),createdAt:row.created_at,
+        tab:index===3?'dashboard':index===0?notificationTab(row):row.target||'suporte',
+        ticketId:row.ticketId,read:row.lida===true||row.read===true,
+      }),
+    })),
   });
-  const current = previewSession();
-  if (current.userId !== scope.userId || current.tenantId !== scope.tenantId) return;
-  const previous = results.some(result => result.status === 'rejected') ? readValue<Notice[]>('notifications') || [] : [];
-  publishValue('notifications', [...new Map([...previous, ...rows].map(row => [row.id, row])).values()]
-    .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)));
 });
 
 registerWriter('notifications',async(next:Notice[],before:Notice[])=>{
- const scope=previewSession(),changed=next.filter(row=>row.id.startsWith('birthday:')&&row.read&&!before.find(old=>old.id===row.id)?.read);
- for(const row of changed){const response=await request('/api/v1/birthdays/inbox/'+encodeURIComponent(row.id.slice(9))+'/read','PATCH',{tenantId:scope.tenantId});if(response.success!==true)throw Error('Não foi possível confirmar a leitura deste aviso.');}
- publishValue('notifications',next);
+  const scope=previewSession();
+  const isCurrent=()=>{try{const current=previewSession();return current.userId===scope.userId&&current.tenantId===scope.tenantId;}catch{return false;}};
+  await confirmNotificationReads({next,before,isCurrent,
+    getItems:()=>readValue<Notice[]>('notifications')||[],
+    publish:items=>publishValue('notifications',items),
+    save:async id=>{
+      const result=await request(id.startsWith('birthday:')?`/api/v1/birthdays/inbox/${encodeURIComponent(id.slice(9))}/read`:`/api/notifications/${encodeURIComponent(id)}/read`,'PATCH',{tenantId:scope.tenantId});
+      if(result.success!==true)throw Error('Não foi possível confirmar a leitura deste aviso. Tente novamente.');
+    },
+  });
+  if(isCurrent())void refreshResource('notifications').catch(()=>{});
 });

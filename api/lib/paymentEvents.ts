@@ -5,6 +5,20 @@ export type PaymentEventStatus =
   | "processing" | "pending" | "paid" | "failed" | "expired" | "cancelled" | "processed";
 export type PaymentMethod = "pix" | "card" | "unknown";
 
+export const SUBSCRIPTION_PIX_EXPIRATION_SECONDS = 24 * 60 * 60;
+
+export function isCheckoutPixCreation(event: {
+  event_type: string;
+  payload?: Record<string, unknown> | null;
+  message?: string | null;
+}): boolean {
+  const source = String(event.payload?.source || "");
+  return event.event_type === "pix_created"
+    && !source.startsWith("whatsapp_")
+    && !source.startsWith("bank_recovery")
+    && !/gerado pelo WhatsApp/i.test(event.message || "");
+}
+
 export type RecordPaymentEventInput = {
   provider: string;
   externalId: string;
@@ -24,7 +38,7 @@ export type RecordPaymentEventInput = {
 const PAYMENT_STATUS_MAP: Record<string, PaymentEventStatus> = {
   concluida: "paid", paid: "paid", settled: "paid", approved: "paid", active: "paid",
   ativa: "pending", new: "pending", waiting: "pending", pending: "pending", unpaid: "pending",
-  processing: "processing", expired: "expired",
+  processing: "processing", expired: "expired", expirada: "expired",
   removida_pelo_usuario_recebedor: "cancelled", removida_pelo_psp: "cancelled",
   canceled: "cancelled", cancelled: "cancelled", refunded: "cancelled",
   chargeback: "failed", refused: "failed", failed: "failed", error: "failed",

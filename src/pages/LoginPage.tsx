@@ -14,8 +14,11 @@ function openSignedInSpace(userId: string) {
 /** Tela de login em /entrar — redireciona para o painel se já houver sessão. */
 export default function LoginPage() {
   const [, setChecked] = useState(false);
+  const [memberAccessLink] = useState(() => new URLSearchParams(window.location.hash.slice(1)).has('member-access'));
 
   useEffect(() => {
+    // Let the member explicitly confirm the account before consuming the one-use link.
+    if (memberAccessLink) return;
     if (isPasswordRecoveryUrl()) {
       goToResetPassword();
       return;
@@ -42,7 +45,7 @@ export default function LoginPage() {
       cancelled = true;
       sub.subscription.unsubscribe();
     };
-  }, []);
+  }, [memberAccessLink]);
 
   return <Login />;
 }

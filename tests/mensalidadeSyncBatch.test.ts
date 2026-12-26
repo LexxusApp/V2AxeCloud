@@ -2,6 +2,7 @@ import test from 'node:test';import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';import ts from 'typescript';import {format} from 'date-fns';
 import {childEligibleForDueMonth, clampDayInMonth} from '../api/lib/mensalidadeEligibility.ts';
 import {readMensalidadesForChildren,insertMensalidadesBatch,singleFlightMensalidadeSync} from '../api/lib/mensalidadeSyncBatch.ts';
+import {cancelledMonthlyInPeriod} from '../lib/monthlyCancellation.ts';
 const id=(n:number)=>`11111111-1111-4111-8111-${String(n).padStart(12,'0')}`;
 function database(children:any[], records:any[]=[], failRead=false) {
   const calls:any[]=[];const writes:any[]=[];
@@ -21,11 +22,17 @@ function syncFunction(active=true) {
   const source=readFileSync(new URL('../api/index.ts',import.meta.url),'utf8');
   const helpers=source.slice(source.indexOf('type MensalidadeZeladorRow ='),source.indexOf('async function fetchMensalidadesPendentesList('));
   const sync=source.slice(source.indexOf('async function syncMensalidadesPendentes('),source.indexOf('async function loadFinanceiroRow('));
-  const compiled=ts.transpile(`const {format,clampDayInMonth,childEligibleForDueMonth,readMensalidadesForChildren,insertMensalidadesBatch,isMensalidadeAtivaForTenant}=deps;\n${helpers}\n${sync}\nreturn syncMensalidadesPendentes;`,{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.None});
-  return new Function('deps',compiled)({format,clampDayInMonth,childEligibleForDueMonth,readMensalidadesForChildren,insertMensalidadesBatch,isMensalidadeAtivaForTenant:async()=>active});
+  const compiled=ts.transpile(`const {format,clampDayInMonth,childEligibleForDueMonth,readMensalidadesForChildren,insertMensalidadesBatch,singleFlightMensalidadeSync,isMensalidadeAtivaForTenant,cancelledMonthlyInPeriod}=deps;\n${helpers}\n${sync}\nreturn syncMensalidadesPendentes;`,{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.None});
+  return new Function('deps',compiled)({format,clampDayInMonth,childEligibleForDueMonth,readMensalidadesForChildren,insertMensalidadesBatch,isMensalidadeAtivaForTenant:async()=>active,cancelledMonthlyInPeriod});
 }
 const child=(n:number)=>({id:id(n),nome:'Membro',tenant_id:id(900),lider_id:id(900),status:'Ativo',created_at:'2020-01-01',data_entrada:'2020-01-01'});
 const month=()=>format(new Date(),'yyyy-MM');
+
+test('sincronizar não recria nem altera uma mensalidade cancelada nesta competência',async()=>{
+ const row={id:id(500),filho_id:id(1),categoria:'Mensalidade',tipo:'entrada',status:'cancelado',descricao:'Valor lançado errado',data:`${month()}-10`,data_vencimento:`${month()}-10`,valor:80,lancamento_manual:true,tenant_id:id(900)};
+ const db=database([child(1)],[row]);const result=await syncFunction()(db.sb,async()=>id(900),id(900),id(900));
+ assert.equal(result.created,0);assert.equal(result.revalued,0);assert.equal(result.removed,0);assert.equal(db.writes.length,0);
+});
 
 test('100 membros: quatro consultas em lote e uma inserção, sem consultas financeiras por membro',async()=>{
   const db=database(Array.from({length:100},(_,n)=>child(n+1)));

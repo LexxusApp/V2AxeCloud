@@ -1,6 +1,6 @@
 import {ArrowRight,ShieldCheck,UserRound} from 'lucide-react';
 import {COADMIN_MODULES,normalizeCoAdminPermissions} from './CoAdminPermissions';
-const destinations:Record<string,string>={members:'children',giras:'calendar',finance:'financial',cantina:'financial-cantina',inventory:'inventory',communications:'mural',gallery:'gallery',library:'library',store:'store',radar:'radar'};
+const destinations:Record<string,string>={care:'care',care_records:'care',members:'children',giras:'calendar',finance:'financial',cantina:'financial-cantina',inventory:'inventory',communications:'mural',gallery:'gallery',library:'library',store:'store',radar:'radar'};
 export default function DelegatedDashboard({permissions,house,onNavigate}:{permissions:unknown;house:string;onNavigate:(tab:string)=>void}){
  const grants=normalizeCoAdminPermissions(permissions);
  return <section className="cap-home">

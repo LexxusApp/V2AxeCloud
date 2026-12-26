@@ -1,0 +1,11 @@
+# Convite de retorno com autocadastro e 15 dias
+
+O rascunho do template está em `artifacts/autocadastro-retorno-15dias/template-preview.json`. O botão **Ativar 15 dias grátis** aciona o fluxo específico desta campanha. No envio Meta, o payload do botão pode ser `axc_autocadastro_15d_v1`; o formato de resposta padrão com o mesmo texto também é reconhecido. O processamento usa o evento de botão extraído do webhook oficial, com identificador da mensagem. Texto digitado, payload adulterado e telefone não reconhecido não concedem acesso.
+
+O titular é identificado pelo WhatsApp principal completo, incluindo DDD. O formato brasileiro antigo de celular com oito dígitos é compatível com o formato atual com o nono dígito. Um telefone compartilhado por duas casas é recusado, sem escolher arbitrariamente uma delas. O histórico de mensagens de membros e o telefone público não são usados para identificar o titular desta campanha.
+
+Aplicar somente `20261209200000_member_registration_winback_trial.sql` e publicar `api/lib/memberRegistrationWinback.ts` com a chamada correspondente em `whatsappWinBackHandler.ts`. As ofertas antigas mantêm seus fluxos. A função privada grava assinatura, desbloqueio, concessão e auditoria na mesma transação. Cada casa recebe essa oferta uma única vez; mensagens repetidas e cliques concorrentes não prorrogam o prazo nem repetem a confirmação. Planos ativos/vitalícios não têm a validade reduzida. Bloqueios administrativos e casas excluídas são preservados.
+
+A confirmação pelo WhatsApp é enviada depois da ativação. Uma falha de transporte não desfaz a concessão nem permite uma nova prorrogação no clique repetido. O novo convite não gera Pix, altera valores ou solicita pagamento.
+
+Validação: `node --import tsx --test tests/memberRegistrationWinback.test.ts`. O teste usa o formato real de webhook Meta e PostgreSQL PGlite com a migration efetiva. O teste em produção deve usar conta temporária, limitar qualquer mutação ao identificador dessa conta e interceptar o transporte Meta, sem mensagens reais. A assinatura e o bloqueio do destinatário real devem ser comparados antes/depois. O rascunho ainda precisa ser publicado/aprovado como template para validar um clique físico em aparelho real.

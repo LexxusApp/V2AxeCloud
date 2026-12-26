@@ -1,7 +1,30 @@
 import type { Express } from 'express';
+import type { SupabaseClient } from '@supabase/supabase-js';
 import { requireAuthOrRespond } from './requireAuth.js';
-import { assertZeladorTenantAccess, normalizeQueryTenantId } from './tenantAccess.js';
+import { assertZeladorTenantAccess, normalizeQueryTenantId, resolveLeaderId } from './tenantAccess.js';
+import { readActiveDelegation } from './delegatedAccess.js';
+import { grantAllows } from '../../lib/delegatedPolicy.js';
 import { buildManualFinanceEntry } from '../../lib/manualFinance.js';
+
+export async function canDeleteFinanceEntry(
+  sb: SupabaseClient,
+  userId: string,
+  row: { tenant_id?: string | null; lider_id?: string | null; categoria?: string | null },
+  requestedTenant?: string,
+): Promise<boolean> {
+  const refs = [...new Set([row.tenant_id, row.lider_id].filter((id): id is string => Boolean(id)))];
+  const houses = new Set(await Promise.all(refs.map(id => resolveLeaderId(sb, id))));
+  if (houses.size !== 1) return false;
+  const [house] = houses;
+  if (requestedTenant && await resolveLeaderId(sb, requestedTenant) !== house) return false;
+  const grant = await readActiveDelegation(sb, userId, house);
+  if (grant) {
+    const category = String(row.categoria || '').trim().toLowerCase();
+    return grantAllows(grant.permissoes, 'finance', 'gerenciar') &&
+      !['mensalidade', 'cantina', 'loja'].includes(category);
+  }
+  return assertZeladorTenantAccess(sb, userId, house);
+}
 
 export function registerManualFinanceRoutes(app: Express, { supabaseAdmin }: { supabaseAdmin: any }) {
   app.post('/api/transactions', async (req, res) => {

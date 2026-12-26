@@ -1,0 +1,60 @@
+.care-simple-navigation{display:flex;align-items:center;justify-content:space-between;gap:16px;border-bottom:1px solid var(--care-line,#dce4d8)}
+.care-simple-tabs{display:flex!important;gap:24px!important;border:0!important;padding:0!important}
+.care-simple-tabs>button{display:inline-flex;align-items:center;gap:8px;min-height:48px;background:none;color:#65725e;font:500 13px/1.5 Inter,sans-serif;border:0;border-bottom:3px solid transparent;padding:10px 2px}
+.care-simple-tabs>button[aria-current=page]{color:#234c35;border-bottom-color:#52784b}
+.care-tools{background:#f1f5ec;border:1px solid #dce4d8;padding:18px 20px;border-radius:10px;display:grid;gap:12px}
+.care-tools>p{font-size:12px;line-height:1.7;color:#65725e;margin:0}
+.care-tools>div{display:flex;flex-wrap:wrap;gap:8px}
+.care-back{display:inline-flex;align-items:center;gap:8px;justify-self:start;min-height:36px;padding:0;background:none;color:#49633f;font-size:12px}
+.care-person-record{display:grid;gap:20px;min-width:0}
+.care-person-header{display:flex;align-items:center;justify-content:space-between;gap:22px}
+.care-person-identity{display:flex;align-items:center;gap:16px;min-width:0}
+.care-person-identity>span{display:grid;place-items:center;width:58px;height:62px;flex:none;border-radius:12px;background:#eaf1e3;color:#557b4e}
+.care-person-identity>div{min-width:0}
+.care-person-identity h2{font-size:25px!important;line-height:1.3;overflow-wrap:anywhere;margin:0}
+.care-person-identity p{margin:7px 0 0;font-size:12px;color:#65725e;overflow-wrap:anywhere}
+.care-person-header .care-actions{margin:0;flex:none;flex-wrap:wrap;justify-content:flex-end}
+.care-record-tabs{display:flex;gap:8px;flex-wrap:wrap;padding:0 0 12px;border-bottom:1px solid #dce4d8}
+.care-record-tabs>button{display:flex;align-items:center;gap:8px;min-height:42px;padding:10px 15px;border-radius:8px;background:none;color:#65725e;font-size:12px}
+.care-record-tabs>button[aria-pressed=true]{background:#eaf0e2;color:#355735;font-weight:600}
+.care-record-tabs small{padding:1px 6px;border-radius:5px;background:#e5ecdd}
+.care-person-columns{display:grid;grid-template-columns:minmax(0,1fr) 290px;align-items:start;gap:22px}
+.care-person-columns:not(:has(>.care-person-payments)){grid-template-columns:minmax(0,1fr)}
+.care-person-record h3{font-size:17px;font-weight:600;margin:0 0 16px;color:#294631}
+.care-record-empty{display:flex;flex-direction:column;align-items:flex-start;gap:12px;padding:25px 0;color:#65725e}
+.care-record-empty>svg{color:#8b9d7b}
+.care-record-empty>p{font-size:14px!important;color:#365238;margin:0!important}
+.care-record-empty>span{font-size:12px;line-height:1.8;max-width:54ch}
+.care-person-payments h3{display:flex;align-items:center;gap:9px}
+.care-person-payments>p{font-size:13px;color:#65725e;line-height:1.7}
+.care-person-payments article{padding:16px 0;display:grid;gap:10px;border-top:1px solid #e3e9df}
+.care-person-payments article:first-of-type{margin-top:16px}
+.care-person-payments article strong{display:block;font-size:16px;color:#294631}
+.care-person-payments article small{display:block;font-size:11px;color:#65725e;margin-top:5px}
+.care-person-record .care-timeline{margin-top:10px}
+.care-person-record .care-timeline>li{background:#fff;border:0;border-bottom:1px solid #e3e9df;border-radius:0;padding:20px 0}
+.care-person-record .care-timeline>li:first-child{padding-top:8px}
+.care-person-record .care-timeline section{margin-top:15px}
+.care-person-record .care-timeline section>b{font-size:11px;font-weight:600;color:#65725e}
+.care-person-record .care-timeline p{font-size:13px;line-height:1.8;white-space:pre-wrap;overflow-wrap:anywhere;margin:5px 0}
+.care-person-record .care-timeline small{color:#65725e;font-size:11px}
+.care-suggested-work{background:#f4f7f0;border-radius:8px;padding:13px 15px}
+.care-note-edit{margin-top:10px!important}
+.care-open-record{display:inline-flex;align-items:center;gap:8px;font-size:11px;color:#65725e;flex:none!important}
+.care-form-extra{border-top:1px solid #e1e8db;padding-top:12px;width:100%}
+.care-form-extra>summary{font-size:12px;font-weight:500;color:#49633f;cursor:pointer;min-height:32px;padding:6px 0}
+.care-form-extra>div{display:grid;gap:14px;padding:12px 0 2px}
+.care-form-extra p{font-size:12px!important;line-height:1.7;color:#65725e;margin:0}
+.care-form-extra:focus-visible,.care-back:focus-visible,.care-record-tabs>button:focus-visible,.care-simple-tabs>button:focus-visible{outline:2px solid #ad7e24;outline-offset:3px}
+.care-person-record .care-details{margin-bottom:20px}
+.care-field small{font-size:11px;font-weight:400;color:#65725e;line-height:1.7}
+.care-page .care-simple-navigation .care-simple-tabs>button{border:0;border-bottom:3px solid transparent;border-radius:0;background:transparent;padding:10px 2px;color:#65725e}
+.care-page .care-simple-navigation .care-simple-tabs>button[aria-current=page]{border-bottom-color:#52784b;color:#234c35}
+.care-page .care-person-record .care-record-tabs>button{border:0;background:transparent;color:#65725e}
+.care-page .care-person-record .care-record-tabs>button[aria-pressed=true]{background:#eaf0e2;color:#355735}
+.care-page .care-person-record button.care-back{padding:0;border:0;min-height:36px;background:transparent}
+.care-consulentes-list .care-person-list{list-style:none;padding:0;margin:20px 0 0}
+.care-person-list .care-person-avatar{display:grid;place-items:center;flex:none;width:42px;height:44px;border-radius:9px;background:#eaf1e3;color:#557b4e}
+@media(max-width:1050px){.care-person-header{align-items:flex-start;flex-direction:column}.care-person-header .care-actions{justify-content:flex-start}.care-person-columns{grid-template-columns:minmax(0,1fr) 250px}}
+@media(max-width:760px){.care-person-columns{grid-template-columns:minmax(0,1fr)}.care-person-payments{order:2}.care-simple-navigation{gap:8px}.care-simple-tabs{gap:16px!important}.care-simple-tabs>button{font-size:12px}.care-simple-navigation .care-toolbar-actions{width:auto;gap:6px}.care-simple-navigation .care-quiet-button{font-size:11px;padding:8px 10px}.care-simple-navigation .care-refresh{width:38px}.care-person-record{gap:16px}.care-person-header .care-actions{width:100%}.care-person-header .care-actions>button{flex:1;justify-content:center;min-height:44px;font-size:11px}.care-person-identity h2{font-size:22px!important}.care-open-record{font-size:0;gap:0}.care-record-tabs{gap:4px}.care-record-tabs>button{padding:10px 12px;font-size:11px}.care-tools{padding:16px}.care-tools>div{flex-direction:column;align-items:stretch}}
+@media(max-width:480px){.care-simple-navigation{flex-wrap:wrap}.care-simple-navigation .care-simple-tabs{flex:1;min-width:0;gap:12px!important}.care-simple-navigation .care-toolbar-actions{width:100%;justify-content:flex-end;padding-bottom:10px}.care-simple-navigation .care-quiet-button{min-height:38px}}

@@ -1,4 +1,5 @@
 import type { Express, Request, Response } from "express";
+import { registerMaintenanceNoticeRoutes } from "./lib/maintenanceNoticeRoutes.js";
 import { ListObjectsV2Command, type S3Client } from "@aws-sdk/client-s3";
 import { getConsoleAdminEmailAllowlist, isConsoleGlobalAdmin } from "./lib/consoleAdmin.js";
 import {
@@ -124,6 +125,7 @@ async function requireConsoleAdmin(
 }
 
 export function registerAdminConsoleRoutes(app: Express, deps: AdminConsoleRouteDeps) {
+  registerMaintenanceNoticeRoutes(app, deps, (req, res) => requireConsoleAdmin(deps, req, res));
   registerDiretorioClaimAdminRoutes(app, deps, (req, res) => requireConsoleAdmin(deps, req, res));
   registerAdminSupportRoutes(app, deps.supabaseAdmin, (req, res) => requireConsoleAdmin(deps, req, res));
   registerAdminPaymentRoutes(app, deps, (req, res) => requireConsoleAdmin(deps, req, res));

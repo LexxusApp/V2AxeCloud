@@ -7,7 +7,7 @@ import { readPdfBytes } from '../../lib/pdfSourceReader';
 import 'pdfjs-dist/web/pdf_viewer.css';
 import './pdfReader.css';
 
-type Props = { source: string | File; title: string; storagePath?: string; tenantId?: string; className?: string };
+type Props = { source: string | File; title: string; storagePath?: string; tenantId?: string; className?: string; initialScale?: 'page-fit' | 'page-width' };
 
 function openingError(reason: unknown) {
   const error = reason instanceof Error ? reason : new Error();
@@ -20,7 +20,7 @@ function openingError(reason: unknown) {
 }
 
 /** Mozilla's virtualized viewer owns page rendering, text selection and search. */
-export default function PdfReader({ source, title, storagePath, tenantId, className = '' }: Props) {
+export default function PdfReader({ source, title, storagePath, tenantId, className = '', initialScale }: Props) {
   const root = useRef<HTMLDivElement>(null);
   const container = useRef<HTMLDivElement>(null);
   const pages = useRef<HTMLDivElement>(null);
@@ -48,7 +48,7 @@ export default function PdfReader({ source, title, storagePath, tenantId, classN
     const host = container.current!;
     const pageHost = pages.current!;
     setLoading(true); setError(''); setTotal(0); setPage(1); setPageInput('1');
-    setQuery(''); setMatches(''); setScale('page-fit');
+    setQuery(''); setMatches(''); setScale(initialScale || 'page-fit');
     void (async () => {
       try {
         // The viewer reads globalThis.pdfjsLib, installed by the core import.
@@ -65,7 +65,7 @@ export default function PdfReader({ source, title, storagePath, tenantId, classN
         engine.current = { viewer, bus };
         bus.on('pagesinit', () => {
           if (abort.signal.aborted) return;
-          viewer!.currentScaleValue = host.clientWidth < 600 ? 'page-width' : 'page-fit';
+          viewer!.currentScaleValue = initialScale || (host.clientWidth < 600 ? 'page-width' : 'page-fit');
           setTotal(viewer!.pagesCount);
         });
         bus.on('pagerendered', ({ error: renderError }: { error?: Error }) => {
@@ -115,7 +115,7 @@ export default function PdfReader({ source, title, storagePath, tenantId, classN
       if (task) void task.destroy().catch(() => {});
       pageHost.replaceChildren();
     };
-  }, [source, storagePath, tenantId, retry]);
+  }, [source, storagePath, tenantId, retry, initialScale]);
 
   useEffect(() => { if (searchOpen) searchInput.current?.focus(); }, [searchOpen]);
   useEffect(() => {

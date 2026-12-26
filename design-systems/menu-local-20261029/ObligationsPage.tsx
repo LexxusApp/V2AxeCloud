@@ -1,8 +1,17 @@
+import { ReportActions } from "./ReportActions";
 import { AuthenticatedPdfFrame } from "../../src/components/library/AuthenticatedPdfFrame";
 import { previewSession } from "./remote/session";
 import { readValue } from "./remote/runtime";
 import { useCreateRequest } from "./useCreateRequest";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
+import { canPrepare } from "./preparationModel";
 import {
   ArrowRight,
   CalendarDays,
@@ -13,6 +22,7 @@ import {
   Pencil,
   Plus,
   Search,
+  ShoppingBasket,
   Trash2,
   Undo2,
 } from "lucide-react";
@@ -26,6 +36,7 @@ import "./obligations.css";
 import { LocalFileField, LocalPdfLink } from "./LocalAttachments";
 import { validFinancialDate } from "./billing";
 
+const Preparation = lazy(() => import("./Preparation.jsx"));
 type Props = {
   members: DemoMember[];
   items: HouseObligation[];
@@ -66,6 +77,9 @@ export default function ObligationsPage({
   const [completion, setCompletion] = useState<string | null>(null);
   const [feedback, setFeedback] = useState("");
   const [removed, setRemoved] = useState<HouseObligation | null>(null);
+  const pilot = canPrepare(previewSession());
+  const [preparing, setPreparing] = useState<string | null>(null);
+  const returnToPreparation = useRef(false);
   const request = useRef(createRequest);
   const memberName = (id: string) =>
     members.find((m) => m.id === id)?.name || "Membro indisponível";
@@ -94,6 +108,10 @@ export default function ObligationsPage({
     setEditor({ ...item });
   };
   useCreateRequest(createRequest, onCreateHandled, () => {
+    if (preparing) {
+      returnToPreparation.current = true;
+      setPreparing(null);
+    }
     openEditor();
   });
   async function save(e: FormEvent) {
@@ -118,6 +136,8 @@ export default function ObligationsPage({
         ? items.map((i) => (i.id === value.id ? value : i))
         : [...items, value],
     );
+    if (pilot && returnToPreparation.current) setPreparing(value.id);
+    returnToPreparation.current = false;
     setEditor(null);
     setFeedback("Compromisso salvo no sistema e vinculado ao membro.");
     setRemoved(null);
@@ -125,7 +145,22 @@ export default function ObligationsPage({
   }
   return (
     <div className="obligations-page">
-      {feedback && (
+      {pilot && preparing && (
+        <Suspense fallback={<p role="status">Abrindo preparo…</p>}>
+          <Preparation
+            items={items}
+            members={members}
+            start={preparing}
+            exit={() => setPreparing(null)}
+            create={(date: string) => {
+              setPreparing(null);
+              returnToPreparation.current = true;
+              openEditor({ ...blank(), date, reminder: false });
+            }}
+          />
+        </Suspense>
+      )}
+      {!preparing && feedback && (
         <div className="wf-feedback" role="status">
           <Check size={17} />
           <span>{feedback}</span>
@@ -142,216 +177,271 @@ export default function ObligationsPage({
           )}
         </div>
       )}
-      {mode === "loading" || mode === "error" ? (
-        <HouseState mode={mode} onReset={() => setMode("ready")} />
-      ) : (
-        <>
-          <section className="ob-intro">
-            <div className="ob-next">
-              <span>
-                <CalendarDays size={17} />
-                Próximo compromisso
-              </span>
-              {next ? (
-                <>
-                  <h2>{next.title}</h2>
-                  <p>{memberName(next.memberId)}</p>
-                  <div>
-                    <strong>{houseDate(next.date, next.time)}</strong>
-                    <span>Brasília</span>
-                  </div>
-                  <button
-                    className="wf-button secondary"
-                    onClick={() => openEditor(next)}
-                  >
-                    Revisar agendamento
-                    <ArrowRight size={16} />
-                  </button>
-                </>
-              ) : (
-                <>
-                  <h2>O cuidado começa com uma data.</h2>
-                  <p>
-                    Registre um compromisso da corrente para acompanhar os
-                    próximos passos.
-                  </p>
-                  <button
-                    className="wf-button secondary"
-                    onClick={() => openEditor()}
-                  >
-                    <Plus size={16} />
-                    Agendar compromisso
-                  </button>
-                </>
-              )}
-            </div>
-            <div className="ob-overdue">
-              <CircleAlert size={22} />
-              <strong>{late.length}</strong>
-              <h2>
-                {late.length === 1
-                  ? "compromisso pede atenção"
-                  : "compromissos pedem atenção"}
-              </h2>
-              <p>Revise os prazos com o membro e decida o próximo passo.</p>
-              <button onClick={() => setFilter("late")}>
-                Ver em atraso
-                <ArrowRight size={16} />
-              </button>
-            </div>
-            <div className="ob-summary">
-              <div>
-                <Flame size={20} />
+      {!preparing &&
+        (mode === "loading" || mode === "error" ? (
+          <HouseState mode={mode} onReset={() => setMode("ready")} />
+        ) : (
+          <>
+            <section className="ob-intro">
+              <div className="ob-next">
                 <span>
-                  {records.filter((i) => !i.done).length}
-                  <small>em acompanhamento</small>
+                  <CalendarDays size={17} />
+                  Próximo compromisso
                 </span>
-              </div>
-              <div>
-                <Check size={20} />
-                <span>
-                  {done.length}
-                  <small>concluídos</small>
-                </span>
-              </div>
-              <p>
-                Datas e fundamentos são definidos pela zeladoria da casa.
-              </p>
-            </div>
-          </section>
-          <section className="ob-list">
-            <div className="ob-list-head">
-              <div>
-                <h2>Compromissos da corrente</h2>
-                <p>O prazo, a pessoa e o próximo cuidado, juntos.</p>
-              </div>
-              <label className="wf-search">
-                <Search size={17} />
-                <input
-                  aria-label="Buscar compromisso ou membro"
-                  placeholder="Buscar compromisso ou membro…"
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                />
-              </label>
-            </div>
-            <div className="hs-filters" aria-label="Situação dos compromissos">
-              {[
-                ["all", "Todos"],
-                ["upcoming", "Próximos"],
-                ["late", "Em atraso"],
-                ["done", "Concluídos"],
-              ].map(([id, label]) => (
-                <button
-                  key={id}
-                  aria-pressed={filter === id}
-                  onClick={() => setFilter(id)}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-            <div className="ob-rows">
-              {shown.map((item) => {
-                const status = obligationStatus(item);
-                const member = members.find((m) => m.id === item.memberId);
-                return (
-                  <article className={`ob-row ${status}`} key={item.id}>
-                    <div className="ob-date">
-                      <strong>{item.date.slice(8)}</strong>
-                      <span>
-                        {new Intl.DateTimeFormat("pt-BR", {
-                          month: "short",
-                          timeZone: "UTC",
-                        }).format(new Date(`${item.date}T12:00:00Z`))}
-                      </span>
-                      <small>{item.date.slice(0, 4)}</small>
+                {next ? (
+                  <>
+                    <h2>{next.title}</h2>
+                    <p>{memberName(next.memberId)}</p>
+                    <div>
+                      <strong>{houseDate(next.date, next.time)}</strong>
+                      <span>Brasília</span>
                     </div>
-                    <div className="ob-copy">
-                      <div>
-                        <span className={`hs-tag ${status}`}>
-                          {statusLabels[status]}
+                    <button
+                      className="wf-button secondary"
+                      onClick={() => openEditor(next)}
+                    >
+                      Revisar agendamento
+                      <ArrowRight size={16} />
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <h2>O cuidado começa com uma data.</h2>
+                    <p>
+                      Registre um compromisso da corrente para acompanhar os
+                      próximos passos.
+                    </p>
+                    <button
+                      className="wf-button secondary"
+                      onClick={() => openEditor()}
+                    >
+                      <Plus size={16} />
+                      Agendar compromisso
+                    </button>
+                  </>
+                )}
+              </div>
+              <div className="ob-overdue">
+                <CircleAlert size={22} />
+                <strong>{late.length}</strong>
+                <h2>
+                  {late.length === 1
+                    ? "compromisso pede atenção"
+                    : "compromissos pedem atenção"}
+                </h2>
+                <p>Revise os prazos com o membro e decida o próximo passo.</p>
+                <button onClick={() => setFilter("late")}>
+                  Ver em atraso
+                  <ArrowRight size={16} />
+                </button>
+              </div>
+              <div className="ob-summary">
+                <div>
+                  <Flame size={20} />
+                  <span>
+                    {records.filter((i) => !i.done).length}
+                    <small>em acompanhamento</small>
+                  </span>
+                </div>
+                <div>
+                  <Check size={20} />
+                  <span>
+                    {done.length}
+                    <small>concluídos</small>
+                  </span>
+                </div>
+                <p>Datas e fundamentos são definidos pela zeladoria da casa.</p>
+              </div>
+            </section>
+            <section className="ob-list">
+              <div className="ob-list-head">
+                <div>
+                  <h2>Compromissos da corrente</h2>
+                  <p>O prazo, a pessoa e o próximo cuidado, juntos.</p>
+                </div>
+                <label className="wf-search">
+                  <Search size={17} />
+                  <input
+                    aria-label="Buscar compromisso ou membro"
+                    placeholder="Buscar compromisso ou membro…"
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                  />
+                </label>
+              </div>
+              <div
+                className="hs-filters"
+                aria-label="Situação dos compromissos"
+              >
+                {pilot && (
+                  <button
+                    onClick={() => {
+                      const linked = items.filter((i) =>
+                        members.some((m) => m.id === i.memberId),
+                      );
+                      const first =
+                        linked.find((i) => i.id === next?.id) ||
+                        linked.find((i) => !i.done) ||
+                        linked[0];
+                      if (first) setPreparing(first.id);
+                      else {
+                        returnToPreparation.current = true;
+                        openEditor({ ...blank(), reminder: false });
+                      }
+                    }}
+                  >
+                    <ShoppingBasket size={16} /> Preparo e compras
+                  </button>
+                )}
+                {[
+                  ["all", "Todos"],
+                  ["upcoming", "Próximos"],
+                  ["late", "Em atraso"],
+                  ["done", "Concluídos"],
+                ].map(([id, label]) => (
+                  <button
+                    key={id}
+                    aria-pressed={filter === id}
+                    onClick={() => setFilter(id)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <div className="ob-rows">
+                {shown.map((item) => {
+                  const status = obligationStatus(item);
+                  const member = members.find((m) => m.id === item.memberId);
+                  return (
+                    <article className={`ob-row ${status}`} key={item.id}>
+                      <div className="ob-date">
+                        <strong>{item.date.slice(8)}</strong>
+                        <span>
+                          {new Intl.DateTimeFormat("pt-BR", {
+                            month: "short",
+                            timeZone: "UTC",
+                          }).format(new Date(`${item.date}T12:00:00Z`))}
                         </span>
-                        <span className="ob-time">
-                          <Clock3 size={13} />
-                          {item.time} · Brasília
+                        <small>{item.date.slice(0, 4)}</small>
+                      </div>
+                      <div className="ob-copy">
+                        <div>
+                          <span className={`hs-tag ${status}`}>
+                            {statusLabels[status]}
+                          </span>
+                          <span className="ob-time">
+                            <Clock3 size={13} />
+                            {item.time} · Brasília
+                          </span>
+                        </div>
+                        <h3>{item.title}</h3>
+                        <p>
+                          {item.description || "Sem orientações adicionais."}
+                        </p>
+                        {item.attachment ? (
+                          <LocalPdfLink file={item.attachment} />
+                        ) : item.attachmentPath ? (
+                          <button
+                            className="wf-button secondary"
+                            onClick={() => setPdf(item)}
+                          >
+                            Ler PDF do compromisso
+                          </button>
+                        ) : null}
+                        <small className="member-finance-reference">
+                          {item.reminder === false
+                            ? "Lembrete desativado"
+                            : "Aviso ao membro solicitado ao salvar"}
+                        </small>
+                        <span className="ob-person">
+                          <span className={`avatar ${member?.color || "sage"}`}>
+                            {member?.initials || "?"}
+                          </span>
+                          {memberName(item.memberId)}
                         </span>
                       </div>
-                      <h3>{item.title}</h3>
-                      <p>{item.description || "Sem orientações adicionais."}</p>
-                      {item.attachment ? (
-                        <LocalPdfLink file={item.attachment} />
-                      ) : item.attachmentPath ? (
+                      <div className="ob-actions">
+                        <ReportActions
+                          kind="ficha-obrigacao"
+                          id={item.id}
+                          label="Imprimir ficha"
+                        />
+                        {pilot &&
+                          members.some((m) => m.id === item.memberId) && (
+                            <button
+                              className="wf-button secondary"
+                              onClick={() => setPreparing(item.id)}
+                            >
+                              <ShoppingBasket size={15} />
+                              Preparar lista
+                            </button>
+                          )}
                         <button
                           className="wf-button secondary"
-                          onClick={() => setPdf(item)}
+                          onClick={() => openEditor(item)}
                         >
-                          Ler PDF do compromisso
+                          <Pencil size={15} />
+                          Editar
                         </button>
-                      ) : null}
-                      <small className="member-finance-reference">
-                        {item.reminder === false
-                          ? "Lembrete desativado"
-                          : "Aviso ao membro solicitado ao salvar"}
-                      </small>
-                      <span className="ob-person">
-                        <span className={`avatar ${member?.color || "sage"}`}>
-                          {member?.initials || "?"}
-                        </span>
-                        {memberName(item.memberId)}
-                      </span>
-                    </div>
-                    <div className="ob-actions">
-                      <button
-                        className="wf-button secondary"
-                        onClick={() => openEditor(item)}
-                      >
-                        <Pencil size={15} />
-                        Editar
-                      </button>
-                      <button
-                        className="wf-button"
-                        onClick={() => setCompletion(item.id)}
-                      >
-                        {item.done ? <Undo2 size={15} /> : <Check size={15} />}
-                        {item.done ? "Reabrir" : "Concluir"}
-                      </button>
-                      <button
-                        className="ob-remove"
-                        aria-label={`Remover ${item.title}`}
-                        onClick={async () => {
-                          await onChange(items.filter((i) => i.id !== item.id));
-                          setRemoved(item);
-                          setFeedback("Compromisso removido no servidor.");
-                        }}
-                      >
-                        <Trash2 size={17} />
-                      </button>
-                    </div>
-                  </article>
-                );
-              })}
-            </div>
-            {!shown.length && (
-              <WorkflowEmpty
-                title={
-                  query || filter !== "all"
-                    ? "Nenhum compromisso neste filtro."
-                    : "A agenda de cuidados começa aqui."
-                }
-                text="Registre um compromisso para um membro ou ajuste os filtros para consultar a agenda."
-              />
-            )}
-            <p className="hs-footnote">
-              {shown.length} de {records.length} registros · Dados do sistema
-            </p>
-          </section>
-        </>
-      )}
+                        <button
+                          className="wf-button"
+                          onClick={() => setCompletion(item.id)}
+                        >
+                          {item.done ? (
+                            <Undo2 size={15} />
+                          ) : (
+                            <Check size={15} />
+                          )}
+                          {item.done ? "Reabrir" : "Concluir"}
+                        </button>
+                        <button
+                          className="ob-remove"
+                          aria-label={`Remover ${item.title}`}
+                          onClick={async () => {
+                            if (
+                              pilot &&
+                              !window.confirm(
+                                "Excluir o compromisso e sua lista de preparo? Desfazer restaura apenas o compromisso.",
+                              )
+                            )
+                              return;
+                            await onChange(
+                              items.filter((i) => i.id !== item.id),
+                            );
+                            setRemoved(item);
+                            setFeedback("Compromisso removido no servidor.");
+                          }}
+                        >
+                          <Trash2 size={17} />
+                        </button>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+              {!shown.length && (
+                <WorkflowEmpty
+                  title={
+                    query || filter !== "all"
+                      ? "Nenhum compromisso neste filtro."
+                      : "A agenda de cuidados começa aqui."
+                  }
+                  text="Registre um compromisso para um membro ou ajuste os filtros para consultar a agenda."
+                />
+              )}
+              <p className="hs-footnote">
+                {shown.length} de {records.length} registros · Dados do sistema
+              </p>
+            </section>
+          </>
+        ))}
       <WorkflowDialog
         open={!!editor}
         onOpenChange={(open) => {
-          if (!open) setEditor(null);
+          if (!open) {
+            returnToPreparation.current = false;
+            setEditor(null);
+          }
         }}
         title={
           editor && items.some((i) => i.id === editor.id)

@@ -84,10 +84,10 @@ export function registerFinancialCaixinhaRoutes(app: Express, deps: Deps) {
   app.post("/api/v1/financial/caixinha/validate-donation", async (req: Request, res: Response) => {
     const user = await requireAuthOrRespond(supabaseAdmin, req, res);
     if (!user) return;
-    const { tenantId, donationId, status, valor, metaId, metaTitulo } = req.body || {};
+    const { tenantId, donationId, status, metaId } = req.body || {};
     const tid = normalizeQueryTenantId(tenantId);
-    if (!tid || !donationId || !status) {
-      return res.status(400).json({ error: "tenantId, donationId e status são obrigatórios" });
+    if (!tid || !donationId || !metaId || !status) {
+      return res.status(400).json({ error: "tenantId, donationId, metaId e status são obrigatórios" });
     }
     if (status !== "confirmado" && status !== "rejeitado") {
       return res.status(400).json({ error: "status inválido" });
@@ -97,42 +97,14 @@ export function registerFinancialCaixinhaRoutes(app: Express, deps: Deps) {
 
     try {
       const leaderId = await resolveLeader(tid);
-      const { data: meta, error: metaErr } = await supabaseAdmin
-        .from("caixinha_metas")
-        .select("id, tenant_id, valor_atual, titulo")
-        .eq("id", metaId)
-        .maybeSingle();
-      if (metaErr) throw metaErr;
-      if (!meta || String(meta.tenant_id) !== String(leaderId || tid)) {
-        return res.status(404).json({ error: "Meta não encontrada" });
-      }
-
-      const { error: updErr } = await supabaseAdmin
-        .from("caixinha_doacoes")
-        .update({ status })
-        .eq("id", donationId)
-        .eq("meta_id", metaId);
-      if (updErr) throw updErr;
-
-      if (status === "confirmado") {
-        const v = Number(valor) || 0;
-        await supabaseAdmin
-          .from("caixinha_metas")
-          .update({ valor_atual: (Number(meta.valor_atual) || 0) + v })
-          .eq("id", metaId);
-
-        await supabaseAdmin.from("financeiro").insert([
-          {
-            tipo: "entrada",
-            valor: v,
-            categoria: "Doação Caixinha",
-            data: new Date().toISOString().split("T")[0],
-            descricao: `Doação Caixinha - Meta: ${metaTitulo || meta.titulo || ""}`,
-            tenant_id: tid,
-            lider_id: user.id,
-          },
-        ]);
-      }
+      const { data: accepted, error } = await supabaseAdmin.rpc("ax31_confirm_caixinha", {
+        p_tenant: leaderId || tid,
+        p_meta: metaId,
+        p_donation: donationId,
+        p_status: status,
+      });
+      if (error) throw error;
+      if (accepted !== true) return res.status(409).json({ error: "Doação indisponível ou já processada" });
 
       res.json({ success: true });
     } catch (e: unknown) {

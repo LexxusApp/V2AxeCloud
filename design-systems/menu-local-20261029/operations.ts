@@ -72,9 +72,8 @@ export function isRemoteMutation(key: string, after: any, before: any): boolean 
   if (key === 'notifications') return false;
   if (key === 'account') return after.profile !== before.profile || after.whatsapp !== before.whatsapp;
   if (key === 'support') return after.tickets !== before.tickets;
-  // Read markers are acknowledged silently by the inbox. Messages and uploads
-  // still own visible send feedback; opening a thread must not open a drawer.
-  if (key === 'inbox') return after.conversations.length!==before.conversations.length||after.conversations.some((row:any,index:number)=>{const old=before.conversations[index];return row.id!==old.id||row.messages!==old.messages||row.archived!==old.archived||row.title!==old.title;});
+  // The chat owns pending, confirmation and errors inside the conversation.
+  if (key === 'inbox') return false;
   if (key === 'shop') return after.orders !== before.orders || after.products !== before.products;
   if (key === 'cantina') {const persistent=(state:any)=>({sales:state.sales,products:state.products?.filter((row:any)=>!row.transient),receipts:state.receipts,preferences:state.preferences});return JSON.stringify(persistent(after))!==JSON.stringify(persistent(before));}
   return true;

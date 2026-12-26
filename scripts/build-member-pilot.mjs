@@ -1,5 +1,5 @@
-import {build} from 'vite';
 import {pdfAssetsPlugin} from './vite-plugin-pdf-assets.mjs';
+import {build} from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwind from '@tailwindcss/vite';
 import path from 'node:path';
@@ -8,6 +8,7 @@ import {fileURLToPath} from 'node:url';
 import {preloadPanel} from './pilot-loading-html.mjs';
 import {createPilotBuildId,writePilotVersion} from './pilot-build-version.mjs';
 import {pilotPwaPlugin} from './pilot-pwa.mjs';
+import {readPilotAssetHistory,retainPilotAssets} from './pilot-asset-history.mjs';
 const root=path.resolve('design-systems/member-pilot-20261102'),outDir=path.resolve('artifacts/pilot-release-20261101/dist/member');
 const renderers={FilhoMonthlyExperience:'Monthly',FilhoGirasExperience:'Agenda',FilhoLibraryExperience:'Library',FilhoStoreExperience:'Store',FilhoNoticeExperience:'Notices',FilhoChatExperience:'Chat'};
 // Only this build replaces presentation components. Original controllers, auth and
@@ -31,9 +32,10 @@ export function memberPresentationPlugin(){return {name:'member-pilot-presentati
 }};}
 export async function buildMemberPilot(requestedBuildId){
  const buildId=requestedBuildId||createPilotBuildId();
- fs.rmSync(path.join(outDir,'assets'),{recursive:true,force:true});
+ const assetHistory=readPilotAssetHistory(outDir);
  fs.rmSync(path.join(outDir,'index.html'),{force:true});
- await build({configFile:false,root,base:'/assets/member-pilot-20261102/',envDir:process.cwd(),publicDir:false,define:{__PILOT_BUILD_ID__:JSON.stringify(buildId)},plugins:[pdfAssetsPlugin(),memberPresentationPlugin(),pilotPwaPlugin(),react(),tailwind()],resolve:{dedupe:['react','react-dom']},build:{outDir,emptyOutDir:false,copyPublicDir:false}});
+ const result=await build({configFile:false,root,base:'/assets/member-pilot-20261102/',envDir:process.cwd(),publicDir:false,define:{__PILOT_BUILD_ID__:JSON.stringify(buildId)},plugins:[pdfAssetsPlugin(),memberPresentationPlugin(),pilotPwaPlugin(),react(),tailwind()],resolve:{dedupe:['react','react-dom']},build:{outDir,emptyOutDir:false,copyPublicDir:false}});
+ retainPilotAssets(outDir,assetHistory,result);
  fs.copyFileSync(path.resolve('public/trident-cropped.png'),path.join(outDir,'trident-cropped.png'));
  fs.copyFileSync(path.resolve('node_modules/pdfjs-dist/build/pdf.worker.min.mjs'),path.join(outDir,'pdf.worker.min.mjs'));
  preloadPanel(outDir,'/assets/member-pilot-20261102/');

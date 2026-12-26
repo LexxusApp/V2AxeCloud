@@ -14,6 +14,7 @@ import { AppOperationStatus } from './AppOperationStatus';
 import { ModernInterfaceContext } from './ModernInterfaceContext';
 import { openSettingsDestination } from '../../lib/settingsNavigation';
 import './modern-app.css';
+import SystemMaintenanceNotice from './SystemMaintenanceNotice';
 
 const ACCOUNT_ITEMS = new Set(['subscription', 'settings', 'suporte']);
 const normalize = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('pt-BR');
@@ -113,6 +114,7 @@ export default function ModernAppShell({ children, activeTab, setActiveTab, user
         <NotificationPanel tenantData={tenantData} userRole={userRole} userId={userId} onNavigate={navigate} placement="inline"/>
         <div ref={accountRef} className="modern-account"><button ref={accountTrigger} type="button" className="modern-profile-trigger" aria-label="Opções da minha conta" aria-expanded={accountOpen} aria-controls="modern-account-options" onClick={() => setAccountOpen(open => !open)}><Avatar src={isMember ? filhoFotoUrl : tenantData?.foto_url} name={name} className="h-9 w-9"/></button>{accountOpen && <div id="modern-account-options" className="modern-account-options"><strong>{name}</strong><small>{userEmail || house}</small><button type="button" onClick={openAccount}><UserRound size={17}/>{isMember ? 'Meu perfil' : 'Minha conta'}</button>{!isMember && !isCoAdmin && <button type="button" onClick={() => navigate('subscription')}><Settings size={17}/>Minha assinatura</button>}<button type="button" onClick={() => { if (isMember) { setAccountOpen(false); openFilhoTour(); } else navigate('suporte'); }}><HelpCircle size={17}/>Ajuda e suporte</button><button type="button" onClick={() => void performFastLogout()}><LogOut size={17}/>Sair da conta</button></div>}</div>
       </header>
+      <SystemMaintenanceNotice sessionKey={userId} />
       <AppOperationStatus/>
       <main ref={mainRef} id="modern-main" tabIndex={-1} className="modern-content app-page-shell" data-role={userRole} data-tab={activeTab}>{children}</main>
     </div>

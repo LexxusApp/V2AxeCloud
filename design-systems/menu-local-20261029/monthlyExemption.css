@@ -1,0 +1,12 @@
+.mp-correction{gap:8px;flex-wrap:wrap}
+.mp-correction .mp-exempt-button{display:inline-flex;align-items:center;justify-content:center;gap:5px;border-color:#bdcdb8;color:#315d40;background:#f4f8ef}
+.mp-correction .mp-exempt-button:hover:not([aria-disabled="true"]){background:#e9f1e1;border-color:#8fa885}
+.mp-correction .mp-exempt-button.is-exempt{background:#e8f0e3;color:#41633b;cursor:default}
+.mp-correction .mp-exempt-button:focus-visible{outline:3px solid #b69645;outline-offset:3px}
+.mp-exempt-form{display:grid;gap:16px}
+.mp-exempt-form>p{margin:0;font-size:14px;line-height:1.65;color:#506452}
+.mp-exempt-form .mp-exempt-member{display:grid;gap:5px;padding:14px 16px;background:#f0f4eb;border-radius:9px}
+.mp-exempt-member span{font-size:12px;color:#65765e}
+.mp-exempt-member strong{font-size:16px;color:#244832;overflow-wrap:anywhere}
+.mp-exempt-form .wf-confirm-actions{margin-top:4px}
+@media(max-width:600px){.mp-correction button{min-height:44px}.mp-exempt-form .wf-confirm-actions{flex-wrap:wrap}.mp-exempt-form .wf-confirm-actions button{flex:1;min-height:44px}}

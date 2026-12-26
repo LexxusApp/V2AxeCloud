@@ -1,5 +1,17 @@
+import {unreadSupportReplies} from './supportUnread';
+import './support-nav-count.css';
+import PreceitoDialog from './PreceitoDialog';
 import BirthdayManagerCard from './BirthdayManagerCard';
+import {isStudyVideoPilot} from '../../lib/studyVideoPolicy';
+import {groupStudyLibrary} from '../../src/lib/studyVideoNavigation';
+import GiraScheduleControls from './GiraScheduleControls';
+import DispatchControls from "./DispatchControls";
+import PermissionsGuide from './PermissionsGuide';
+import { isPermissionsGuideOwner } from './permissionsGuideState';
+import { notifyPilotAssetFailure } from '../shared/pilotManualRefresh';
+import { useHouseNotificationSync } from './remote/notificationSync';
 import { authFetch } from '../../src/lib/authenticatedFetch';
+import MercadoPagoConnection from '../../src/components/payments/MercadoPagoConnection';
 import { isRemoteMutation } from "./operations";
 declare const __PILOT_BUILD_ID__: string;
 import { managerTab } from "./navigation";
@@ -8,14 +20,12 @@ import SidebarUsage from "./SidebarUsage";
 import { planExpiryLabel, type GalleryUsage } from "./shellSummary";
 import "./remote/shell";
 import "./shell-summary.css";
-import NotificationCenter, { type HouseNotification } from "./NotificationCenter";
-import { supabase } from "../../src/lib/supabase";
-import { useSupportRealtime } from "../../src/hooks/useSupportRealtime";
-import { useNotificationInbox } from "../../src/hooks/useNotificationInbox";
-import { canonicalNotificationId } from "../../src/lib/notificationInbox";
+import NotificationCenter from "./NotificationCenter";
+import NightModeIndicator from '../../src/components/NightModeIndicator';
 import PageLoading from "../shared/PageLoading";
 import FinancialTabs from "./FinancialTabs";
 import PilotUpdateBanner from "../shared/PilotUpdateBanner";
+import SystemMaintenanceNotice from "../../src/components/app/SystemMaintenanceNotice";
 import PwaInstallAction from "../shared/PwaInstallAction";
 import {initPilotPwa} from "../shared/initPilotPwa";
 import "../shared/page-loading.css";
@@ -57,7 +67,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Plus,
-  Radar,
+  LockKeyhole,
   ReceiptText,
   Search,
   Settings,
@@ -68,6 +78,7 @@ import {
   UserPlus, UserRound,
   Users,
   Wallet,
+  Video,
   X,
   type LucideIcon,
 } from "lucide-react";
@@ -78,6 +89,11 @@ import {
 } from "../../src/constants/appNav";
 import "./style.css";
 import "./usability.css";
+import "./desktop-density.css";
+import "./seasonal-brand.css";
+import SeasonalBrandLights from "./SeasonalBrandLights";
+import { seasonalBrandMark } from "./seasonalBrandMark";
+import { NewYearMark, useSeasonalBrand } from "./NewYearBrand";
 import { LocalFeedbackProvider, useLocalFeedback } from "./LocalFeedback";
 import {
   financialToday,
@@ -86,22 +102,13 @@ import {
   type MonthlyCharge,
 } from "./billing";
 
-function refreshAfterChunkFailure(scope: string) {
-  if (typeof window === "undefined") return false;
-  const key = `axe_chunk_refresh_${scope}`;
-  const last = Number(sessionStorage.getItem(key) || 0);
-  if (Date.now() - last <= 30_000) return false;
-  sessionStorage.setItem(key, String(Date.now()));
-  const target = new URL(window.location.href);
-  target.searchParams.set("__axe_refresh", Date.now().toString(36));
-  window.location.replace(`${target.pathname}${target.search}${target.hash}`);
-  return true;
-}
+function reportChunkFailure(_scope: string) { notifyPilotAssetFailure(); }
 
 if (typeof window !== "undefined") {
   const current = new URL(window.location.href);
-  if (current.searchParams.has("__axe_refresh")) {
+  if (current.searchParams.has("__axe_refresh") || current.searchParams.has("__axe_pilot_build")) {
     current.searchParams.delete("__axe_refresh");
+    current.searchParams.delete("__axe_pilot_build");
     window.history.replaceState(
       window.history.state,
       "",
@@ -109,8 +116,7 @@ if (typeof window !== "undefined") {
     );
   }
   window.addEventListener("vite:preloadError", (event) => {
-    event.preventDefault();
-    refreshAfterChunkFailure("preload");
+    reportChunkFailure("preload");
   });
 }
 
@@ -126,12 +132,7 @@ function safeLazy<T extends React.ComponentType<any>>(
         msg.includes("dynamically imported module") ||
         msg.includes("Loading chunk") ||
         msg.includes("Failed to fetch");
-      if (
-        isChunkError &&
-        refreshAfterChunkFailure(window.location.hash || "root")
-      ) {
-        return new Promise<{ default: T }>(() => {});
-      }
+      if (isChunkError) reportChunkFailure(window.location.hash || "root");
       throw err;
     }
   });
@@ -154,7 +155,7 @@ class TabErrorBoundary extends React.Component<
       msg.includes("dynamically imported module") ||
       msg.includes("Loading chunk") ||
       msg.includes("Failed to fetch");
-    if (isChunk) refreshAfterChunkFailure("boundary");
+    if (isChunk) reportChunkFailure("boundary");
   }
   render() {
     if (this.state.hasError) {
@@ -233,18 +234,14 @@ import {
   type LocalShop,
 } from "./shopLogic";
 import {
-  radarProfileDraft,
   type AccountSetup,
-  type LocalRadar,
+  type LocalSupport,
 } from "./completion";
-import { radarDraftEqual } from "./radarLogic";
-const RadarPage = safeLazy(() => import("./RadarPage"));
+import {WorkflowDialog} from './WorkflowUI';
+const PresencePage = safeLazy(() => import('./PresencePage'));
 const SettingsPage = safeLazy(() => import("./SettingsPage"));
 const SubscriptionPage = safeLazy(() => import("./SubscriptionPage"));
 const SupportPage = safeLazy(() => import("./SupportPage"));
-function requestSupport<T>(path: string, init?: RequestInit) {
-  return request<T>(path, init?.method, init?.body ? JSON.parse(String(init.body)) : undefined);
-}
 const StorePage = safeLazy(() => import("./StorePage"));
 const LibraryPage = safeLazy(() => import("./LibraryPage"));
 import type { LocalGallery } from "./gallery";
@@ -256,12 +253,13 @@ import {
   sendCantinaReminder,
   sendMemberAccess,
 } from "./remote/reminders";
-import { initialAccount, initialRadar } from "./remote/initial";
+import { initialAccount } from "./remote/initial";
 import {
   useRemoteState,
   RemotePageGate,
   loadResource,
   readValue,
+  publishValue,
   refreshResource,
   useResourceStatus,
 } from "./remote/runtime";
@@ -273,10 +271,12 @@ import "./remote/cantina";
 import "./remote/account";
 import "./remote/house";
 import "./remote/media";
-import "./remote/radar";
+
 import "./remote/commerce";
 import "./remote/communication";
 
+const StudyVideoPage = safeLazy(() => import('../shared/StudyVideoPage'));
+const CarePage = safeLazy(() => import('./CarePage'));
 const sessionProfile = previewSession().profile;
 const isUserCoAdmin = sessionProfile?.is_co_admin === true;
 const delegatedPermissions = isUserCoAdmin ? (sessionProfile?.permissoes || {}) as Record<string,string> : {};
@@ -287,12 +287,15 @@ const delegatedTabModules:Record<string,string>={
   gallery:'gallery',library:'library',store:'store',radar:'radar',
 };
 const allowedNav=(tabId:string)=>!isUserCoAdmin ||
+  (tabId==='care'&&['care','care_records','finance'].some(key=>['visualizar','gerenciar'].includes(delegatedPermissions[key]))) ||
   tabId==='dashboard' ||
   (Boolean(delegatedTabModules[tabId]) &&
    ['visualizar','gerenciar'].includes(delegatedPermissions[delegatedTabModules[tabId]]));
-const rawEntries = buildZeladorNavEntries(
+const rawEntries = groupStudyLibrary(buildZeladorNavEntries(
   sessionProfile.tradicao,previewSession().tenantId,previewSession().email,
-);
+), previewSession().tenantId, isUserCoAdmin);
+const canEditPresence = !isUserCoAdmin && previewSession().tenantId === 'fad75b91-d2eb-4805-b5a3-c19e8a073bed' && previewSession().userId === previewSession().tenantId;
+if(canEditPresence) rawEntries.splice(rawEntries.findIndex(e=>e.type==='item' && e.item.id==='radar'),0,{type:'item',item:{id:'presenca-publica',label:'Presença pública',icon:MapPin}});
 const entries = rawEntries
   .map(e=>e.type==='item'?e:{...e,items:e.items.filter(i=>allowedNav(i.id))})
   .filter(e=>e.type==='item'?allowedNav(e.item.id):e.items.length>0);
@@ -305,6 +308,32 @@ const normalize = (s: string) =>
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase();
+const originalNotifications = [
+  {
+    id: "pix",
+    title: "Comprovante aguardando revisão",
+    description: "Mariana enviou um comprovante de mensalidade.",
+    time: "29 out, 09:12",
+    tab: "financial-mensalidades",
+    read: false,
+  },
+  {
+    id: "gira",
+    title: "Presença confirmada",
+    description: "Joana confirmou presença na Gira de Caboclo.",
+    time: "29 out, 08:40",
+    tab: "calendar",
+    read: false,
+  },
+  {
+    id: "member",
+    title: "Cadastro atualizado",
+    description: "Rafael completou os dados do perfil.",
+    time: "28 out, 17:35",
+    tab: "children",
+    read: true,
+  },
+];
 function getTab() {
   const candidate=managerTab(location,items.map(item=>item.id));
   return allowedNav(candidate)?candidate:'dashboard';
@@ -425,15 +454,17 @@ function Metric({
   );
 }
 function Prototype() {
+  const { christmas, newYear, animate, greet } = useSeasonalBrand();
+  const brandMark = christmas ? seasonalBrandMark : "/trident-cropped.png";
   useDispatchPolling();
+  const refreshNotifications = useHouseNotificationSync();
   const { change } = useLocalFeedback();
   useEffect(() => {
-    void loadResource("notifications");
     void loadResource("account");
     void loadResource("galleryUsage");
     const update = () => {
       void Promise.all(
-        ["finance", "home", "notifications"].map((key) =>
+        ["finance", "home"].map((key) =>
           loadResource(key, true),
         ),
       );
@@ -442,6 +473,7 @@ function Prototype() {
     return () => window.removeEventListener("axecloud:finance-updated", update);
   }, []);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [permissionsGuideRequest, setPermissionsGuideRequest] = useState(0);
   const [settingsRequest, setSettingsRequest] = useState({
     id: 0,
     section: "house",
@@ -468,33 +500,18 @@ function Prototype() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [search, setSearch] = useState("");
   const [noticeOpen, setNoticeOpen] = useState(false);
-  const [supportRequest, setSupportRequest] = useState<{ id: string }>();
-  useEffect(() => {
-    const refresh = () => { if (!document.hidden) void loadResource("notifications", true); };
-    const timer = window.setInterval(refresh, 30_000);
-    window.addEventListener("focus", refresh);
-    return () => { window.clearInterval(timer); window.removeEventListener("focus", refresh); };
-  }, []);
-  const [sourceNotifications] = useRemoteState<HouseNotification[]>("notifications", []);
-  const { userId, tenantId, profile } = previewSession();
-  const [supportActivity, setSupportActivity] = useState(0);
-  useSupportRealtime(supabase, profile.is_co_admin ? null : userId, () => {
-    setSupportActivity(value => value + 1);
-    void loadResource("notifications", true);
-  });
-  const { store: noticeInbox, snapshot: noticeState } = useNotificationInbox(
-    profile.is_co_admin ? null : userId, tenantId,
-  );
-  useEffect(() => {
-    if (noticeOpen) {
-      void loadResource("notifications", true);
-      void noticeInbox.sync();
-    }
-  }, [noticeOpen, noticeInbox]);
-  const notifications = React.useMemo(() => sourceNotifications.flatMap(row => {
-    const state = noticeState.records[canonicalNotificationId(row.id)];
-    return state?.dismissed_at ? [] : [{ ...row, read: row.read || Boolean(state?.read_at) }];
-  }), [sourceNotifications, noticeState.records]);
+  const [notifications, setNotifications] = useRemoteState<
+    typeof originalNotifications
+  >("notifications", []);
+  const supportReplies = unreadSupportReplies(notifications);
+  const supportUnread = supportReplies.length;
+  const [supportRequest, setSupportRequest] = useState({ id: "", version: 0 });
+  const supportReplySignature = supportReplies.map(row=>row.id).sort().join("|");
+  useEffect(()=>{
+    if(tab==="suporte") void refreshResource("support").catch(()=>{});
+  },[tab,supportReplySignature]);
+  const [notificationWarning] = useRemoteState<string>("notificationWarning", "");
+  const notificationStatus = useResourceStatus(["notifications"]).notifications;
   const [newOpen, setNewOpen] = useState(false);
   const [toast, setToast] = useState("");
   const [exiting, setExiting] = useState(false);
@@ -514,7 +531,7 @@ function Prototype() {
   }
   const [giras, setGiras] = useRemoteState<typeof demoGiras>("giras", []);
   const [createGiraRequest, setCreateGiraRequest] = useState(0);
-  const [preceitoId, setPreceitoId] = useRemoteState<string | null>(
+  const [preceitoId] = useRemoteState<string | null>(
     "preceitoId",
     null,
   );
@@ -536,7 +553,7 @@ function Prototype() {
   const [dispatches] = useRemoteState<
     readonly import("./whatsappDispatches").WhatsAppDispatch[]
   >("dispatches", []);
-  const [preceitoTarget, setPreceitoTarget] = useState("caboclo");
+  const [preceitoTarget, setPreceitoTarget] = useState<string | undefined>();
   const [preceitoOpen, setPreceitoOpen] = useState(false);
   const [memberRecords, setMembers] = useRemoteState<
     ReturnType<typeof createDemoMembers>
@@ -573,27 +590,7 @@ function Prototype() {
     "account",
     initialAccount(),
   );
-  const [radar, setRadar] = useRemoteState<LocalRadar>("radar", initialRadar());
-  const radarDraftDirty = useRef(false);
-  const [radarDraft, setRadarDraft] = useState(() =>
-    radarProfileDraft(readValue<LocalRadar>("radar") || initialRadar()),
-  );
-  const previousRadar = useRef(radar);
-  useEffect(() => {
-    setRadarDraft((current) => {
-      const initialBlank = radarProfileDraft(initialRadar());
-      const isBlank = radarDraftEqual(current, initialBlank);
-      const matchesPrev = radarDraftEqual(
-        current,
-        radarProfileDraft(previousRadar.current),
-      );
-      if (!radarDraftDirty.current || isBlank || matchesPrev) {
-        return radarProfileDraft(radar);
-      }
-      return current;
-    });
-    previousRadar.current = radar;
-  }, [radar]);
+
   const [subscription] = useRemoteState<LiveSubscription | null>(
     "subscription",
     null,
@@ -616,6 +613,10 @@ function Prototype() {
     window.addEventListener("focus", refresh);
     return () => window.removeEventListener("focus", refresh);
   }, []);
+  const [support, setSupport] = useRemoteState<LocalSupport>("support", {
+    draft: { category: "Uso do sistema", subject: "", text: "" },
+    tickets: [],
+  });
   const [shop, setShop] = useRemoteState<LocalShop>("shop", {
     cart: {},
     cartId: crypto.randomUUID(),
@@ -730,9 +731,8 @@ function Prototype() {
   const cashSummary = ledgerTotals(cashLedger, financialToday().slice(0, 7));
   const upcomingGira = nextGira(giras);
   const [cycles] = useRemoteState<any[]>("preceitoCycles", []);
-  const activeCycle = cycles.find((cycle) => cycle.id === preceitoId);
   const preceito = preceitoId !== null;
-  const modalGira = giras.find((g) => g.id === preceitoTarget) || upcomingGira;
+  const modalGira = giras.find((g) => g.id === preceitoTarget);
   const heading = useRef<HTMLHeadingElement>(null);
   const previousTab = useRef(tab);
   const dialogOpeners = useRef<Record<string, HTMLElement | null>>({});
@@ -779,7 +779,7 @@ function Prototype() {
     const group = entries.find(
       (e) => e.type !== "item" && e.items.some((i) => i.id === tab),
     );
-    if (group && group.type !== "item")
+    if (group && group.type !== "item" && group.type !== "library")
       setOpenGroups((previous) =>
         previous.includes(group.type) ? previous : [...previous, group.type],
       );
@@ -847,13 +847,7 @@ function Prototype() {
     };
   }, [profileOpen]);
   const openPreceito = (id?: string) => {
-    const target = preceitoId || id || upcomingGira?.id;
-    if (!target) {
-      navigate("calendar");
-      ping("Agende uma gira para preparar o próximo ciclo.");
-      return;
-    }
-    setPreceitoTarget(target);
+    setPreceitoTarget(id && id !== preceitoId ? id : undefined);
     setPreceitoOpen(true);
   };
   const toggleCollapsed = () => {
@@ -882,10 +876,12 @@ function Prototype() {
       className={`nav-item ${child ? "nav-child" : ""} ${tab === item.id ? "is-active" : ""}`}
       onClick={() => navigate(item.id)}
       aria-current={tab === item.id ? "page" : undefined}
-      title={collapsed ? item.label : undefined}
+      title={collapsed ? item.label+(item.id==='suporte'&&supportUnread ? ` · ${supportUnread} respostas não lidas` : '') : undefined}
+      aria-label={item.id==='suporte'&&supportUnread ? `Suporte, ${supportUnread} ${supportUnread===1?'resposta não lida':'respostas não lidas'}` : undefined}
     >
-      <item.icon size={20} aria-hidden="true" />
+      {item.id==="radar"?<LockKeyhole size={19} aria-label="Bloqueado"/>:<item.icon size={20} aria-hidden="true" />}
       <span className="nav-label">{item.label}</span>
+      {item.id === 'suporte' && supportUnread > 0 && <span className="support-nav-count" aria-hidden="true">{supportUnread>99?'99+':supportUnread}</span>}
       {item.id === "chat" && messageUnread > 0 && (
         <span className="nav-count">{messageUnread}</span>
       )}
@@ -1000,7 +996,7 @@ function Prototype() {
   return (
     <div
       data-area={area}
-      className={`prototype ${collapsed ? "is-collapsed" : ""}`}
+      className={`prototype ${collapsed ? "is-collapsed" : ""}${animate ? " has-new-year-motion" : ""}`}
     >
       <a
         href="#main-content"
@@ -1014,10 +1010,16 @@ function Prototype() {
       </a>
       <aside className="desktop-sidebar">
         <div className="brand">
-          <img src="/trident-cropped.png" alt="" />
-          <span>
-            Axé<span>Cloud</span>
+          {newYear ? <NewYearMark /> : (
+            <img className={christmas ? "seasonal-trident" : undefined} src={brandMark} alt="" loading="eager" decoding="async" />
+          )}
+          <span className="brand-wordmark">
+            Axé<span className={newYear ? "new-year-cloud" : undefined}>Cloud
+              {animate && <span className="new-year-shine" aria-hidden="true">Cloud</span>}
+            </span>
+            {christmas && <SeasonalBrandLights />}
           </span>
+          <div className="new-year-greeting" role="status">{greet && "Feliz 2027!"}</div>
         </div>
         {navBody()}
       </aside>
@@ -1035,8 +1037,11 @@ function Prototype() {
               onClick={() => navigate("dashboard")}
               aria-label="AxéCloud, início"
             >
-              <img src="/trident-cropped.png" alt="" />
+              {newYear ? <NewYearMark /> : (
+                <img className={christmas ? "seasonal-trident" : undefined} src={brandMark} alt="" loading="eager" decoding="async" />
+              )}
             </button>
+            <div className="new-year-greeting new-year-mobile-greeting" role="status">{greet && "Feliz 2027!"}</div>
             <IconButton
               className="mobile-menu-trigger"
               icon={Menu}
@@ -1053,6 +1058,7 @@ function Prototype() {
               </div>
             </div>
           </div>
+          <NightModeIndicator tenantId={previewSession().tenantId}/>
           <div className="topbar-actions">
             <button
               className="search-trigger"
@@ -1067,10 +1073,10 @@ function Prototype() {
             <button
               className="icon-button notification-trigger"
               aria-label={`Notificações, ${unread} não lidas`}
-              onClick={() => setNoticeOpen(true)}
+              onClick={() => { setNoticeOpen(true); refreshNotifications(); chatAlerts.refresh(); }}
             >
               <Bell size={20} />
-              {unread > 0 && <span className="notification-dot" />}
+              {unread > 0 && <span className="notification-count" aria-hidden="true">{unread > 99 ? "99+" : unread}</span>}
             </button>
             <div
               ref={profileBox}
@@ -1174,6 +1180,8 @@ function Prototype() {
             </div>
           </div>
         </header>
+        <SystemMaintenanceNotice sessionKey={previewSession().userId} />
+        <PilotUpdateBanner buildId={__PILOT_BUILD_ID__} versionUrl="/assets/pilot-20261101/pilot-version.json" />
         <main id="main-content" className="main-content">
           {tab === "dashboard" ? (
             <h1 className="sr-only" ref={heading} tabIndex={-1}>
@@ -1207,25 +1215,31 @@ function Prototype() {
                                     : tab === "store"
                                       ? "O catálogo da casa, do primeiro olhar à entrega."
                                       : tab === "radar"
-                                        ? "Apresente sua casa e acompanhe o interesse de quem chega."
+                                        ? "Acesso temporariamente suspenso."
+                                        : tab === "presenca-publica" ? "Prepare o perfil da casa para o Portal do Consulente."
                                         : tab === "subscription"
                                           ? "Seu plano, os próximos períodos e cada registro em um só lugar."
                                           : tab === "settings"
                                             ? "A identidade da casa e os canais que aproximam a corrente."
                                             : tab === "suporte"
                                               ? "Orientações e pedidos de ajuda, com espaço para explicar o que aconteceu."
-                                              : tab === "library"
+                                              : tab === "study-video"
+                                                ? "Estude e converse com a corrente por áudio e vídeo."
+                                                : tab === "care"
+                                                ? "Cadastros, agenda e acompanhamentos da casa."
+                                                : tab === "library"
                                                 ? "Leituras da corrente e estudos reservados para cada caminho."
                                                 : "Uma navegação mais clara para cada rotina da casa."}
                 </p>
               </div>
               <fieldset className="page-actions" style={{border:0,padding:0,margin:0,minWidth:0}} disabled={isUserCoAdmin&&delegatedPermissions[delegatedTabModules[tab]]!=='gerenciar'&&libraryMemberId===null}>
+                {tab!=="settings"&&<DispatchControls key={tab} route={tab} variant="action" scheduleControls={tab==="calendar" ? <GiraScheduleControls state={account} onChange={setAccount}/> : undefined}/>}
                 {tab === "children" ? (
                   <Button
                     icon={UserPlus}
                     onClick={() => setCreateMemberRequest((n) => n + 1)}
                   >
-                    Novo membro
+                    Convidar membro
                   </Button>
                 ) : tab === "calendar" ? (
                   <Button
@@ -1451,6 +1465,7 @@ function Prototype() {
                       />
                     )}
                     {tab === "financial-configs" && (
+                      <><MercadoPagoConnection tenantId={previewSession().tenantId}/>
                       <PixSettingsPage
                         saved={pixSettings}
                         onSave={(config) =>
@@ -1459,7 +1474,7 @@ function Prototype() {
                             () => setPixSettings(config),
                           )
                         }
-                      />
+                      /></>
                     )}
                   </>
                 )}
@@ -1485,7 +1500,6 @@ function Prototype() {
                           ledger={cashLedger}
                           cantina={cantina}
                           shop={shop}
-                          pix={pixSettings}
                         />
                       </RemotePageGate>
                     )}
@@ -1558,24 +1572,7 @@ function Prototype() {
                     openRequest={chatRequest}
                     members={members}
                     state={inbox}
-                    onChange={(next) => {
-                      if (
-                        next.conversations.some((conversation) => {
-                          const before = inbox.conversations.find(
-                            (item) => item.id === conversation.id,
-                          );
-                          return (
-                            !before ||
-                            before.messages !== conversation.messages ||
-                            before.archived !== conversation.archived
-                          );
-                        })
-                      )
-                        return change("Atualizando conversa", () =>
-                          setInbox(next),
-                        );
-                      else return setInbox(next);
-                    }}
+                    onChange={setInbox}
                     createRequest={createMessageRequest}
                     onCreateHandled={() => setCreateMessageRequest(0)}
                   />
@@ -1592,6 +1589,8 @@ function Prototype() {
                     onCreateHandled={() => setCreateAlbumRequest(0)}
                   />
                 )}
+                {tab === "presenca-publica" && canEditPresence && <React.Suspense fallback={<PageLoading route={tab}/>}><PresencePage tenant={previewSession().tenantId} house={previewSession().profile.nome_terreiro}/></React.Suspense>}
+                {tab === "care" && <React.Suspense fallback={<PageLoading route={tab}/>}><CarePage embedded tenantId={previewSession().tenantId} houseName={previewSession().profile.nome_terreiro}/></React.Suspense>}
                 {tab === "inventory" && (
                   <InventoryPage
                     state={inventory}
@@ -1627,6 +1626,7 @@ function Prototype() {
                     />
                   </React.Suspense>
                 )}
+                {tab === "study-video" && isStudyVideoPilot(previewSession().tenantId) && <React.Suspense fallback={<PageLoading route={tab}/>}><StudyVideoPage tenantId={previewSession().tenantId}/></React.Suspense>}
                 {tab === "library" && (
                   <React.Suspense fallback={<PageLoading route={tab} />}>
                     <LibraryPage
@@ -1649,32 +1649,7 @@ function Prototype() {
                   tab,
                 ) && (
                   <React.Suspense fallback={<PageLoading route={tab} />}>
-                    {tab === "radar" && (
-                      <RadarPage
-                        draft={radarDraft}
-                        onDraftChange={(next) => {
-                          if (radarDraftEqual(next, radarProfileDraft(radar))) {
-                            radarDraftDirty.current = false;
-                          } else {
-                            radarDraftDirty.current = true;
-                          }
-                          setRadarDraft(next);
-                        }}
-                        state={radar}
-                        metrics={radarSummary?.metrics}
-                        onChange={async (next) => {
-                          await change("Salvando perfil público do Radar", () =>
-                            setRadar(next),
-                          );
-                          radarDraftDirty.current = false;
-                          setRadarDraft(
-                            radarProfileDraft(readValue("radar") || next),
-                          );
-                        }}
-                        profile={account.profile}
-                        onNavigate={navigate}
-                      />
-                    )}
+                    {tab === "radar" && <WorkflowDialog open title="Radar em atualização" description="O acesso ao Radar está suspenso enquanto preparamos a nova Presença pública para 2027. Os perfis já publicados permanecem disponíveis." onOpenChange={open=>{if(!open) navigate("dashboard")}}><button className="wf-button" onClick={()=>navigate("dashboard")}>Voltar ao início</button></WorkflowDialog>}
                     {tab === "subscription" && isUserCoAdmin && (
                       <div style={{ padding: "48px 24px", textAlign: "center", maxWidth: 520, margin: "40px auto", background: "#fff", borderRadius: 16, border: "1px solid #e2e8f0" }}>
                         <div style={{ fontSize: 44, marginBottom: 16 }}>🔒</div>
@@ -1700,6 +1675,7 @@ function Prototype() {
                     {tab === "settings" && (
                       <SettingsPage
                         requestedSection={settingsRequest}
+                        onShowPermissionsGuide={() => setPermissionsGuideRequest(value => value + 1)}
                         dispatches={dispatches}
                         state={account}
                         onChange={(next) => {
@@ -1717,10 +1693,21 @@ function Prototype() {
                       />
                     )}
                     {tab === "suporte" && (
-                      isUserCoAdmin ? <p>O suporte da plataforma é atendido com a conta do zelador.</p> : (
-                        <SupportPage request={requestSupport} requestedTicket={supportRequest} activityVersion={supportActivity} onNavigate={navigate}
-                          requester={{ name: profile.nome_zelador || profile.zelador, house: profile.nome_terreiro || profile.nome }} />
-                      )
+                      <SupportPage
+                        unreadReplies={supportReplies}
+                        openRequest={supportRequest}
+                        onRepliesRead={ids=>setNotifications(list=>list.map(row=>ids.includes(row.id)?{...row,read:true}:row))}
+                        profile={account.profile}
+                        state={support}
+                        onChange={(next) => {
+                          if (next.tickets !== support.tickets)
+                            return change("Atualizando pedido de suporte", () =>
+                              setSupport(next),
+                            );
+                          else return setSupport(next);
+                        }}
+                        onNavigate={navigate}
+                      />
                     )}
                   </React.Suspense>
                 )}
@@ -1729,7 +1716,7 @@ function Prototype() {
           </React.Suspense>
           <footer className="page-footer">
             <span>
-              <img src="/trident-cropped.png" alt="" />
+              <img className={christmas ? "seasonal-trident" : undefined} src={brandMark} alt="" loading="eager" decoding="async" />
               AxéCloud
             </span>
             <span>Um novo cuidado com a sua rotina.</span>
@@ -1848,21 +1835,35 @@ function Prototype() {
           </Dialog.Content>
         </Dialog.Portal>
       </Dialog.Root>
+      <PermissionsGuide
+        userId={previewSession().userId}
+        tenantId={previewSession().tenantId}
+        enabled={isPermissionsGuideOwner(previewSession())}
+        requestId={permissionsGuideRequest}
+        onChooseMember={() => navigate("children")}
+      />
       <NotificationCenter
         open={noticeOpen}
         onOpenChange={setNoticeOpen}
         notifications={notifications}
+        refreshing={notificationStatus.loading}
+        syncError={notificationStatus.error || notificationWarning}
+        onRefresh={() => { refreshNotifications(); chatAlerts.refresh(); }}
         chatAlerts={chatAlerts.alerts}
         chatError={chatAlerts.error}
         onRefreshChat={chatAlerts.refresh}
         focus={dialogFocus("notifications")}
-        onRead={(ids) => noticeInbox.markRead(ids)}
-        readSyncFailed={noticeState.error && Object.keys(noticeState.pending).length > 0}
-        onRetryRead={() => void noticeInbox.sync()}
+        onRead={(ids) =>
+          setNotifications((list) =>
+            list.map((row) =>
+              ids.includes(row.id) ? { ...row, read: true } : row,
+            ),
+          )
+        }
         onNavigate={navigate}
-        onOpenTicket={(id) => {
-          setSupportRequest({ id });
-          navigate("suporte");
+        onOpenTicket={id=>{
+          setSupportRequest(previous=>({id,version:previous.version+1}));
+          navigate('suporte');
         }}
         onOpenConversation={(id) => {
           setChatRequest((previous) => ({ id, version: previous.version + 1 }));
@@ -1927,62 +1928,15 @@ function Prototype() {
           </Dialog.Content>
         </Dialog.Portal>
       </Dialog.Root>
-      <Dialog.Root open={preceitoOpen} onOpenChange={setPreceitoOpen}>
-        <Dialog.Portal>
-          <Dialog.Overlay className="dialog-overlay" />
-          <Dialog.Content {...dialogFocus("dialog")} className="dialog">
-            <div className="dialog-heading">
-              <Dialog.Title>
-                {preceito ? "Preceito ativo" : "Iniciar um novo ciclo"}
-              </Dialog.Title>
-              <Dialog.Close asChild>
-                <IconButton icon={X} label="Fechar preceito" />
-              </Dialog.Close>
-            </div>
-            <Dialog.Description>
-              {preceito
-                ? "O encerramento finaliza o ciclo ativo registrado para a corrente."
-                : "A ativação inicia o ciclo agora e encerra no início da gira indicada abaixo, usando as orientações que você cadastrou na agenda. A corrente será avisada pelo sistema."}
-            </Dialog.Description>
-            <div className="preceito-summary">
-              <Flame size={28} />
-              <div>
-                <strong>
-                  {activeCycle?.titulo ||
-                    modalGira?.title ||
-                    "Próximo encontro"}
-                </strong>
-                <span>
-                  {activeCycle?.fim_em
-                    ? "Até " +
-                      new Intl.DateTimeFormat("pt-BR", {
-                        dateStyle: "long",
-                        timeStyle: "short",
-                        timeZone: "America/Sao_Paulo",
-                      }).format(new Date(activeCycle.fim_em))
-                    : modalGira
-                      ? `${formatGiraDate(modalGira, { dateStyle: "long" })}, às ${modalGira.time}`
-                      : "Agende uma gira para continuar."}
-                </span>
-              </div>
-            </div>
-            <Button
-              className="full-width"
-              icon={preceito ? Check : Flame}
-              onClick={async () => {
-                try {
-                  await change("Atualizando ciclo de preceito", () =>
-                    setPreceitoId(preceito ? null : modalGira?.id || null),
-                  );
-                  setPreceitoOpen(false);
-                } catch {}
-              }}
-            >
-              {preceito ? "Encerrar ciclo" : "Ativar ciclo"}
-            </Button>
-          </Dialog.Content>
-        </Dialog.Portal>
-      </Dialog.Root>
+      <PreceitoDialog open={preceitoOpen} onOpenChange={setPreceitoOpen}
+        activeId={preceitoId} gira={modalGira}
+        canManage={!isUserCoAdmin || delegatedPermissions.giras === 'gerenciar'}
+        onSaved={cycle => {
+          const next=[cycle,...cycles.filter(row=>row.id!==cycle.id)];
+          publishValue('preceitoCycles',next);
+          publishValue('preceitoId',next.find(row=>row.status==='ativo'&&row.publico_alvo==='corrente')?.id||null);
+          void refreshResource('preceito').catch(()=>ping('O ciclo foi salvo. Não foi possível atualizar o resumo agora.'));
+        }} />
       {toast && (
         <div role="status" className="toast">
           <Check size={19} />
@@ -2007,7 +1961,6 @@ if (import.meta.hot) import.meta.hot.data.reactRoot = root;
 root.render(
   <React.StrictMode>
     <LocalFeedbackProvider>
-      <PilotUpdateBanner buildId={__PILOT_BUILD_ID__} versionUrl="/api/pilot/version" />
       <Prototype />
     </LocalFeedbackProvider>
   </React.StrictMode>,

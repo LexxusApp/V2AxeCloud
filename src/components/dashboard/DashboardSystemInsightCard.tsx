@@ -10,7 +10,7 @@ const PREVIEW_EMAILS = new Set(["testeanual@axecloud.com"]);
 /** v4: mesmo conteúdo + rastreio do clique em Entendi no admin */
 const INSIGHT_KEY = "yle-membro-login-v4";
 const STORAGE_KEY = `axecloud:insight:${INSIGHT_KEY}`;
-const INSIGHT_TITLE = "Login dos membros (Registro + CPF)";
+const INSIGHT_TITLE = "Login dos membros";
 
 type DashboardSystemInsightCardProps = {
   tenantId?: string | null;
@@ -131,7 +131,7 @@ export function DashboardSystemInsightCard({
               (ex.: AXC-2026-XXXX).
             </li>
             <li>
-              Senha = <strong className="text-white">6 primeiros dígitos do CPF</strong> — não é
+              Senha = <strong className="text-white">senha definida pela zeladoria</strong> — não é
               senha de e-mail nem do WhatsApp.
             </li>
           </ol>

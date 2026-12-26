@@ -81,6 +81,18 @@ describe("comteleSms", () => {
     assert.match(msg, /dia 07\/11 às 16:00/);
     assert.match(msg, /no Ilê Axé/);
     assert.match(msg, /https:\/\/axecloud\.com\.br\/entrar/);
+
+    // Formato exato enviado no dia 09/11 (com hífen e 'hoje às 20:00')
+    const msgAlaketu = buildSmsFallbackMessage({
+      tipo: "aviso_gira",
+      nomeMembro: "Mariane",
+      nomeTerreiro: "Ilê Alaketu Omi Àsé Oba Lube",
+      originalMessage: "Sessão de marujo Exus e Pombogiras - hoje às 20:00 (Ilè Alaketu Omi Àsé Oba Lube)",
+    });
+    assert.match(msgAlaketu, /Olá, Mariane!/);
+    assert.match(msgAlaketu, /Sessão de marujo Exus e Pombogiras/);
+    assert.match(msgAlaketu, /hoje às 20:00/);
+    assert.match(msgAlaketu, /no Ilê Alaketu Omi Àsé Oba Lube/);
   });
 
   it("envia dados completos de acesso do membro no SMS (registro, login e senha)", () => {
@@ -93,7 +105,8 @@ describe("comteleSms", () => {
     });
     assert.match(msgComEmail, /Olá, Lucas!/);
     assert.match(msgComEmail, /Login: seu e-mail \(lucas@axecloud\.com\.br\), celular ou Registro AXC-2026-B1C2/);
-    assert.match(msgComEmail, /Senha: 6 primeiros dígitos do seu CPF/);
+    assert.match(msgComEmail, /senha recebida da zeladoria/);
+    assert.doesNotMatch(msgComEmail, /CPF/);
     assert.match(msgComEmail, /https:\/\/axecloud\.com\.br\/entrar/);
 
     const msgSemEmail = buildSmsFallbackMessage({

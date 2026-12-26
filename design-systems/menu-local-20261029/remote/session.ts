@@ -83,6 +83,7 @@ async function establishPreview(options: { signal: AbortSignal; onStage: (stage:
     if(access.status>=500)throw Error('O serviço de acesso está temporariamente indisponível. Tente novamente.');
     if(access.status===401){invalidate('/entrar');return false;}
     const pilot=await access.json();
+    if(['SUBSCRIPTION_REQUIRED','TENANT_BLOCKED','TENANT_DELETED'].includes(pilot.code)){invalidate('/dashboard?classic=1');return false;}
     if(!access.ok||!pilot.enabled||pilot.interface==='member'){invalidate('/dashboard?space=member');return false;}
     profile=pilot.profile;
   }
@@ -111,6 +112,7 @@ async function establishPreview(options: { signal: AbortSignal; onStage: (stage:
         if (response.status >= 500) return;
         if (response.status === 401) { invalidate('/entrar'); return; }
         const access=await response.json();
+        if(['SUBSCRIPTION_REQUIRED','TENANT_BLOCKED','TENANT_DELETED'].includes(access.code)){invalidate('/dashboard?classic=1');return;}
         if (controller.signal.aborted) return;
         assertSession(scope, version);
         if (!response.ok || !access.enabled || access.interface==='member') { invalidate('/dashboard?space=member'); return; }
@@ -145,6 +147,7 @@ export async function request<T = any>(path: string, method = 'GET', body?: unkn
   if(response.status===204&&response.ok)return {} as T;
   if(!response.headers.get('content-type')?.includes('application/json'))throw new Error(`O serviço não retornou uma resposta válida (${response.status}). ${method==='GET'?'Tente carregar novamente.':'Confira o registro antes de repetir a operação.'}`);
   const data = await response.json();
+  if(['SUBSCRIPTION_REQUIRED','TENANT_BLOCKED','TENANT_DELETED'].includes(data?.code)){invalidate('/dashboard?classic=1');throw Error(data.error||'Acesso suspenso.');}
   assertSession(scope, version);
   if (!response.ok) throw new Error(data.error || data.message || `Não foi possível concluir (${response.status}).`);
   return data as T;

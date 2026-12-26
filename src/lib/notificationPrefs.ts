@@ -74,7 +74,8 @@ function isPreservedUiPrefKey(key: string): boolean {
     // Insights do dashboard (ex.: card do YLÊ) — senão voltam a cada login
     key.startsWith('axecloud:insight:') ||
     key.startsWith('axecloud:notification-inbox:v1:') ||
-    key.startsWith('axecloud:filho-tour-seen:v1:')
+    key.startsWith('axecloud:filho-tour-seen:v1:') ||
+    key.startsWith('axecloud:permissions-guide:hidden:v1:')
   );
 }
 

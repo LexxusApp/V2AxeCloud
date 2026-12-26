@@ -1,0 +1,35 @@
+# Segredos e arquivos privados são criados exclusivamente na VPS.
+services:
+  livekit:
+    image: livekit/livekit-server:v1.13.11
+    container_name: axecloud-study-video
+    command: --config /etc/livekit.yaml
+    restart: unless-stopped
+    network_mode: host
+    cpus: 3.0
+    mem_limit: 3g
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: [no-new-privileges:true]
+    volumes: [./livekit.yaml:/etc/livekit.yaml:ro]
+    logging:
+      driver: json-file
+      options: {max-size: 10m, max-file: '3'}
+  turn:
+    image: coturn/coturn:4.19.2-r0
+    container_name: axecloud-study-turn
+    user: '0:0'
+    command: ['-c', '/etc/coturn/turnserver.conf', '--pidfile', '/tmp/turnserver.pid']
+    restart: unless-stopped
+    network_mode: host
+    cpus: 0.5
+    mem_limit: 256m
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: [no-new-privileges:true]
+    volumes:
+      - ./turnserver.conf:/etc/coturn/turnserver.conf:ro
+      - /etc/letsencrypt:/etc/letsencrypt:ro
+    logging:
+      driver: json-file
+      options: {max-size: 10m, max-file: '3'}

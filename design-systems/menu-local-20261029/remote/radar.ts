@@ -30,9 +30,19 @@ registerLoader('radar',async()=>{
   ]);
   if (savedRes.status !== 'fulfilled') throw savedRes.reason;
   const saved = savedRes.value;
-  const summary = summaryRes.status === 'fulfilled' ? summaryRes.value : { claimed: false, profile: null };
-  const posts = postsRes.status === 'fulfilled' ? postsRes.value : { publicacoes: [] };
-  const services = servicesRes.status === 'fulfilled' ? servicesRes.value : { servicos: [], whatsappAtendimento: '' };
+  const required = [
+    ['perfil do diretório', summaryRes],
+    ['publicações', postsRes],
+    ['atendimentos', servicesRes],
+  ] as const;
+  for (const [label, result] of required) {
+    if (result.status === 'rejected') throw new Error(`Não foi possível carregar ${label} do Radar. Seus dados não foram alterados. ${result.reason instanceof Error ? result.reason.message : ''}`.trim());
+  }
+  const summary = summaryRes.status === 'fulfilled' ? summaryRes.value : null;
+  const posts = postsRes.status === 'fulfilled' ? postsRes.value : null;
+  const services = servicesRes.status === 'fulfilled' ? servicesRes.value : null;
+  if (!summary || !Array.isArray(posts?.publicacoes) || !Array.isArray(services?.servicos))
+    throw new Error('O servidor retornou dados incompletos para o Radar. Atualize a página antes de editar.');
   if(!Number.isSafeInteger(saved.revision)||saved.revision<0)throw new Error('O servidor não confirmou a versão do Radar.');
   publishValue('radarRevision',saved.revision);
   publishValue('radarSummary',summary);publishValue('radarServiceRows',services.servicos||[]);publishValue('radarPostRows',posts.publicacoes||[]);
@@ -62,7 +72,7 @@ registerWriter('radar',async(next:LocalRadar,before:LocalRadar,operation)=>{
     await request(`/api/v1/settings/directory-publicacoes${old?`/${encodeURIComponent(row.id)}`:''}`,removed?'DELETE':old?'PATCH':'POST',removed?undefined:{titulo:row.title,conteudo:row.text,status:row.published?'publicado':'rascunho',imagemUrl:raw?.imagem_url||null});
   }else if(!equal(next.services,before.services)){
     const {row,old,removed}=singleChange(next.services,before.services),raw=(readValue<any[]>('radarServiceRows')||[]).find(item=>item.id===row.id);
-    await request(`/api/v1/settings/terreiro-servicos${old?`/${encodeURIComponent(row.id)}`:''}`,removed?'DELETE':old?'PATCH':'POST',removed?undefined:{nome:row.name,descricao:row.description,duracaoMinutos:row.minutes,disponivel:row.available,valorMin:raw?.valor_min??null,valorMax:raw?.valor_max??null,ordem:raw?.ordem||0});
+    await request(`/api/v1/settings/terreiro-servicos${old?`/${encodeURIComponent(row.id)}`:''}`,removed?'DELETE':old?'PATCH':'POST',removed?undefined:{nome:row.name,descricao:row.description,duracao_minutos:row.minutes,disponivel:row.available,valor_min:raw?.valor_min??null,valor_max:raw?.valor_max??null,ordem:raw?.ordem||0});
   }else{
     const revision=readValue<number>('radarRevision');
     if(!Number.isSafeInteger(revision)||revision<0)throw new Error('Atualize o perfil do Radar antes de salvar.');

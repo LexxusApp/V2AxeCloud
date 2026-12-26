@@ -12,7 +12,7 @@ export type ReceiptReview = {
   analysis_status: 'manual' | 'pendente' | 'concluida' | 'indisponivel'; analysis: ReceiptAnalysis; alerts: string[];
   submitted_value: number; valor_atual?: number; competencia?: string; approved_fields?: Record<string, unknown> | null;
   mensalidade_multa?: MonthlyLateFee | null;
-  legacy?: boolean;
+  legacy?: boolean; mime_type?: string;
 };
 export function receiptAmountOnDate(row: ReceiptReview, date: string): number {
   const amount = row.valor_atual ?? row.submitted_value;
@@ -38,17 +38,20 @@ export function receiptMoneyCents(value: unknown): number {
   if(!Number.isSafeInteger(cents)||cents<=0||cents>999999999999)throw Error('Informe um valor válido.');
   return cents;
 }
-export function validateReceiptDecision(body: Record<string,unknown>, dueValue: unknown, needsReason: boolean, today: string) {
+export function validateReceiptDecision(body: Record<string,unknown>, dueValue: unknown, _needsReason: boolean, today: string) {
   const cents=receiptMoneyCents(body.valor);
   if(cents!==receiptMoneyCents(dueValue))throw Error('O valor recebido deve corresponder ao total integral da mensalidade.');
   const date=String(body.data_pagamento||'');
   if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(Date.parse(date))||new Date(date).toISOString().slice(0,10)!==date||date>today)throw Error('Informe a data efetiva do pagamento, sem data futura.');
-  const transaction=String(body.id_transacao||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
-  const name=String(body.beneficiario||'').trim(),reason=String(body.motivo||'').trim();
-  if(transaction.length<10||transaction.length>128||name.length<2||name.length>200)throw Error('Complete o identificador bancário e o beneficiário conferidos.');
+  const reason=String(body.motivo||'').trim();
   if(body.confirmo_recebimento!==true)throw Error('Confirme o recebimento na conta do terreiro.');
-  if(reason.length>500||(needsReason&&reason.length<3))throw Error('Justifique a confirmação dos alertas ou da leitura indisponível.');
-  return {valor:cents/100,data_pagamento:date,id_transacao:transaction,beneficiario:name,motivo:reason,confirmo_recebimento:true};
+  if(reason.length>500)throw Error('Use até 500 caracteres na observação.');
+  return {valor:cents/100,data_pagamento:date,motivo:reason,confirmo_recebimento:true,canal:'app'};
+}
+
+/** Defaults are the exact charge amount and today's receipt confirmation date. */
+export function receiptConfirmationDefaults(row: ReceiptReview, today: string) {
+  return {valor:String(receiptAmountOnDate(row,today)),data_pagamento:today,motivo:'',confirmo_recebimento:false};
 }
 
 export function receiptNeedsJustification(row: Pick<ReceiptReview, 'alerts' | 'analysis_status'>): boolean {

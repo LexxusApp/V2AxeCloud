@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {checkDelegatedApiRequest,cleanDelegatedPermissions} from '../api/lib/delegatedAccess';
+import {classifyPilotDelegatedOperation} from '../lib/delegatedPolicy.js';
 import {readDelegatedPilotPermissions} from '../cloudflare/pilot-coadmin-access.js';
 import {isManagerIdentity} from '../cloudflare/pilot-interface-policy.js';
 const tenant='11111111-1111-4111-8111-111111111111',user={id:'22222222-2222-4222-8222-222222222222'};
@@ -26,8 +27,44 @@ test('each delegated module supports read and write independently in any house',
 test('revoked delegation denies all management but preserves personal member actions',async()=>{
  const f=fixture({finance:'gerenciar'},false);
  assert.equal((await f.check('/api/transactions?userRole=admin'))?.status,403);
- for(const path of ['/api/v1/filho/profile','/api/events?scope=calendar','/api/transactions?userRole=filho','/api/v1/preceitos/current'])assert.equal(await f.check(path),null,path);
+ for(const path of ['/api/v1/filho/profile','/api/events?scope=calendar','/api/transactions?userRole=filho','/api/v1/preceitos/current','/api/v1/participacoes','/api/v1/financial/comprovantes/eventos','/api/v1/financial/comprovantes','/api/v1/fundamentos'])assert.equal(await f.check(path),null,path);
  assert.equal(await f.check('/api/v1/preceitos/'+childId+'/acknowledge','POST'),null);
+ assert.equal(await f.check('/api/v1/library/comment-notify','POST',{tenantId:tenant}),null);
+ assert.equal((await f.check('/api/v1/library/comment-notify','POST',{tenantId:childId}))?.status,403);
+});
+
+test('personal conversations allow the normal direct-contact request while group creation remains restricted',async()=>{
+ const f=fixture({inventory:'visualizar'});
+ assert.equal(await f.check('/api/v1/chat/conversations','POST',{withZelador:true}),null);
+ assert.equal(await f.check('/api/v1/chat/conversations','POST',{type:'direct'}),null);
+ assert.equal((await f.check('/api/v1/chat/conversations','POST',{type:'group'}))?.status,403);
+});
+
+test('group creation requires communications management on canonical and trailing-slash paths',async()=>{
+ for(const path of ['/api/v1/chat/conversations','/api/v1/chat/conversations/']){
+  assert.deepEqual(classifyPilotDelegatedOperation(path,'POST',{type:'group'}),{type:'module',module:'communications',level:'gerenciar'});
+  assert.equal((await fixture({communications:'visualizar'}).check(path,'POST',{type:'group'}))?.status,403,path+' read-only');
+  assert.equal((await fixture({inventory:'gerenciar'}).check(path,'POST',{type:'group'}))?.status,403,path+' unrelated module');
+  assert.equal(await fixture({communications:'gerenciar'}).check(path,'POST',{type:'group'}),null,path+' manager');
+  assert.equal((await fixture({communications:'gerenciar'},false).check(path,'POST',{type:'group'}))?.status,403,path+' revoked');
+ }
+ const revoked=fixture({communications:'gerenciar'},false);
+ assert.equal(await revoked.check('/api/v1/chat/conversations/','POST',{type:'direct',withZelador:true}),null);
+});
+
+test('obligation PDF writes and event banners require Giras management while personal reads remain available',async()=>{
+ const reader=fixture({giras:'visualizar'}),manager=fixture({giras:'gerenciar'}),otherModule=fixture({library:'gerenciar'});
+ assert.deepEqual(classifyPilotDelegatedOperation('/api/v1/obrigacao-pdf/obligation','GET'),{type:'personal'});
+ assert.deepEqual(classifyPilotDelegatedOperation('/api/v1/obrigacao-pdf/upload-url','POST'),{type:'module',module:'giras',level:'gerenciar'});
+ assert.deepEqual(classifyPilotDelegatedOperation('/api/v1/event-banner','POST'),{type:'module',module:'giras',level:'gerenciar'});
+ assert.equal(await reader.check('/api/v1/obrigacao-pdf/obligation?tenantId='+tenant),null);
+ assert.equal((await reader.check('/api/v1/obrigacao-pdf/upload-url','POST',{tenantId:tenant}))?.status,403);
+ assert.equal((await reader.check('/api/v1/obrigacao-pdf/obligation','PATCH',{tenantId:tenant}))?.status,403);
+ assert.equal((await otherModule.check('/api/v1/event-banner','POST',{tenantId:tenant}))?.status,403);
+ assert.equal(await manager.check('/api/v1/obrigacao-pdf/upload-url','POST',{tenantId:tenant}),null);
+ assert.equal(await manager.check('/api/v1/obrigacao-pdf/obligation','PATCH',{tenantId:tenant}),null);
+ assert.equal(await manager.check('/api/v1/event-banner','POST',{tenantId:tenant}),null);
+ assert.equal(classifyPilotDelegatedOperation('/api/v1/event-banner','GET').type,'blocked');
 });
 test('personal routes cannot bypass cross-house checks in query or nested JSON',async()=>{
  const f=fixture({finance:'gerenciar'}),foreign='44444444-4444-4444-8444-444444444444';

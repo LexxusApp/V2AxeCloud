@@ -5,6 +5,7 @@
  * o envio direto na Graph API, que antes saía em rajada.
  */
 import { resolveSendCategory, type WhatsAppSendCategory } from "./whatsappAntiSpam.js";
+import {nightModeState} from '../../lib/nightMode.js';
 
 function envInt(name: string, fallback: number): number {
   const raw = Number(process.env[name]);
@@ -36,6 +37,7 @@ function delayForCategory(category: WhatsAppSendCategory): number {
  * tenants diferentes correm em paralelo sem se bloquear.
  */
 export function waitTenantSendSlot(tenantId: string | undefined, tipo: string): Promise<void> {
+  if(nightModeState().active)return Promise.resolve();
   const category = resolveSendCategory(String(tipo || ""));
   const delay = delayForCategory(category);
   if (delay <= 0) return Promise.resolve();

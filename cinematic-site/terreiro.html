@@ -196,7 +196,8 @@
         container.innerHTML = "";
         const gerenciada = Boolean(casa?.gerenciada || casa?.verificada);
         const telefone = String(casa?.telefone || casa?.whatsapp || "").trim();
-        const wa = gerenciada ? waHref(casa?.whatsapp || casa?.telefone, casa?.nome) : "";
+        const wa = gerenciada && casa?.hasWhatsapp && casa?.whatsappDisponivel !== false
+          ? `/api/v1/public/diretorio/terreiro/${encodeURIComponent(casa.slug || slug)}/contato` : "";
         if (!wa) {
           container.textContent = telefone || "Telefone não informado";
           return;
@@ -232,7 +233,7 @@
           uf && cidadeSlug
             ? `/terreiros?uf=${encodeURIComponent(uf)}&cidade=${encodeURIComponent(cidadeSlug)}`
             : "/terreiros";
-        $("reivindicar").href = `https://wa.me/5511920033501?text=${encodeURIComponent(`Olá! Sou responsável pela casa ${casa.nome} e quero reivindicar este perfil no AxéCloud.`)}`;
+        $("reivindicar").href = "/?contato=1";
         const canonical = `https://axecloud.com.br/terreiro/${encodeURIComponent(casa.slug || slug)}`;
         document.title = `${casa.nome}${casa.cidade ? ` — ${casa.cidade}` : ""} | Diretório AxéCloud`;
         document.querySelector('link[rel="canonical"]').href = canonical;

@@ -5,7 +5,7 @@ export type InventoryUnit = typeof inventoryUnits[number];
 export type StockItem = { id: string; name: string; category: InventoryCategory; unit: InventoryUnit; quantity: number; minimum: number; location: string; notes: string };
 // Quantities use integer thousandths of each item's unit. Different units are never summed.
 export type StockMovement = { id: string; itemId: string; name: string; unit: InventoryUnit; kind: 'initial' | 'in' | 'out' | 'adjust'; before: number; after: number; note: string; created: string };
-export type LocalInventory = { items: StockItem[]; movements: StockMovement[] };
+export type LocalInventory = { items: StockItem[]; movements: StockMovement[]; reserved?:Record<string,number> };
 export const fractionalUnit = (unit: InventoryUnit) => ['kg', 'L', 'm'].includes(unit);
 export const stockNumber = (value: number) => (value / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 3 });
 export const stockStatus = (item: StockItem) => item.quantity === 0 ? 'out' : item.quantity < item.minimum ? 'low' : 'ok';

@@ -1,3 +1,4 @@
+import {receiptWhatsAppButton} from './receiptWhatsAppButton.js';
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isMetaCloudDirectConfigured, sendMetaCloudText } from "./metaCloudSend.js";
 import { isMetaCloudWebhookPayload } from "./whatsappMetaWebhook.js";
@@ -187,6 +188,10 @@ export async function storeMetaInboundMessages(sb: SupabaseClient, body: unknown
       continue;
     }
     stored += 1;
+    // Transactional receipt buttons belong exclusively to the payment handler.
+    if(receiptWhatsAppButton(event.raw))continue;
+    // DESATIVADO: Robô de auto-resposta desligado permanentemente por solicitação do admin.
+    /*
     try {
       const { handleGrowthInboundAutoReply } = await import("./growthSalesAgent.js");
       await handleGrowthInboundAutoReply(sb, {
@@ -197,6 +202,7 @@ export async function storeMetaInboundMessages(sb: SupabaseClient, body: unknown
     } catch (error) {
       console.warn("[GROWTH AI] resposta automática falhou:", error instanceof Error ? error.message : error);
     }
+    */
   }
 
   return stored;

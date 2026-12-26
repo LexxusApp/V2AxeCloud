@@ -30,7 +30,7 @@ begin
  input:=jsonb_build_object('valor',100,'data','1902-04-10','filho_id',child_id,'descricao','Antiga quitada','jurosTipo','porcentagem','jurosValor',2);
  result:=public.piloto_criar_mensalidade_quitada(owner_id,create_action,input,'1902-04-05');
  replay:=public.piloto_criar_mensalidade_quitada(owner_id,create_action,input,'1902-04-05');
- if result->>'id'<>replay->>'id' or (result->>'valor')::numeric<>102 or result->>'data_vencimento'<>'1902-04-10' or result->>'data_pagamento'<>'1902-04-05' then raise exception 'Criação quitada incorreta';end if;
+ if result->>'id'<>replay->>'id' or (result->>'valor')::numeric<>100 or result->>'data_vencimento'<>'1902-04-10' or result->>'data_pagamento'<>'1902-04-05' then raise exception 'Criação quitada incorreta';end if;
  begin perform public.piloto_criar_mensalidade_quitada(owner_id,create_action,input,'1902-04-06');raise exception 'Mesma tentativa aceitou outra data';exception when unique_violation then null;end;
  begin perform public.piloto_criar_mensalidade_quitada(owner_id,gen_random_uuid(),input,'1902-04-05');raise exception 'Competência duplicada';exception when unique_violation then null;end;
  perform set_config('request.jwt.claims',jsonb_build_object('sub',member_auth,'role','authenticated')::text,true);

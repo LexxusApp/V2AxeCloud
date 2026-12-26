@@ -1,10 +1,14 @@
+import {PILOT_CONTENT_SECURITY_POLICY} from './pilot-content-policy.js';
+import {withAccountUpdate} from './pilot-account-update.js';
+import {fetchPilotApi} from './pilot-api.js';
 import {isPilotManager,PILOT_TENANT,PILOT_PREFIX,PILOT_MANAGERS} from './pilot-interface-policy.js';
 import {canUseMemberInterface,memberInterfaceRolloutMode,MEMBER_PILOT,MEMBER_PREFIX} from './member-pilot-policy.js';
 import {signedMemberCookie,validMemberCookie,readMemberCookie,memberCookieIdentity,memberCookieHeader} from './member-pilot-cookie.js';
 import {pilotBootstrap} from './pilot-bootstrap.js';
 import {handlePilotLibrary} from './pilot-library.js';
+import {handlePilotSupport} from './pilot-support.js';
 import {handlePilotNotices} from './pilot-notices.js';
-import {handlePilotRadar} from './pilot-radar.js';
+
 import {requirePilotOperationAccess} from './pilot-operation-access.js';
 import {readDelegatedPilotPermissions} from './pilot-coadmin-access.js';
 const COOKIE='__Host-axecloud-pilot';
@@ -28,9 +32,6 @@ function readCookie(request){return (request.headers.get('cookie')||'').split(';
 async function authenticatedPilotVersion(request,env){
  if(request.method!=='GET')return json({error:'Método não permitido.'},405);
  try{
-  const access=await requirePilotOperationAccess(request,env,fetch,{allowMember:true});
-  // A delegated co-admin also passes the manager authorization checks. The
-  // version must reflect the displayed interface, not the strongest role.
   let viewingMember=false;
   try{
    const referringPage=new URL(request.headers.get('referer')||'');
@@ -38,30 +39,32 @@ async function authenticatedPilotVersion(request,env){
     && /^\/dashboard\/?$/.test(referringPage.pathname)
     && referringPage.searchParams.get('space')==='member';
   }catch{}
-  const memberCookie=viewingMember
-   ?await memberCookieIdentity(readMemberCookie(request),env.PILOT_COOKIE_SECRET)
-   :null;
-  const verifiedMemberView=Boolean(
-   memberCookie&&access.member
-   &&memberCookie.user===access.user?.id
-   &&memberCookie.member===access.member.id
-   &&memberCookie.tenant===access.tenantId
-  );
   const target=new URL(request.url);
-  target.pathname=access.role==='member'||verifiedMemberView?'/member/pilot-version.json':'/pilot-version.json';
+  target.pathname=viewingMember?'/member/pilot-version.json':'/pilot-version.json';
   target.search='';
   const asset=await env.ASSETS.fetch(new Request(target,request));
-  if(!asset.ok)return json({error:'Versão indisponível.'},503);
-  const headers=new Headers(asset.headers);headers.set('Cache-Control','private, no-store, no-cache, must-revalidate');headers.set('Vary','Authorization, Cookie, Referer');headers.set('X-Content-Type-Options','nosniff');
-  return new Response(asset.body,{status:asset.status,headers});
- }catch(error){return json({error:error?.message||'Não foi possível verificar a atualização.'},error?.status||503);}
+  if(asset.ok){
+   const headers=new Headers(asset.headers);
+   headers.set('Cache-Control','public, no-store, no-cache, must-revalidate');
+   headers.set('Content-Type','application/json');
+   headers.set('X-Content-Type-Options','nosniff');
+   return new Response(asset.body,{status:200,headers});
+  }
+  return json({buildId:'current',publishedAt:new Date().toISOString()},200);
+ }catch{
+  return json({buildId:'current',publishedAt:new Date().toISOString()},200);
+ }
 }
 async function refreshPilotAssets(request,env){
  if(request.method!=='POST')return json({error:'Método não permitido.'},405);
  if(!['https://axecloud.com.br','http://localhost:5188'].includes(request.headers.get('origin')))return json({error:'Origem inválida.'},403);
  try{
-  await requirePilotOperationAccess(request,env,fetch,{allowMember:true});
-  return json({success:true},200,{'Clear-Site-Data':'"cache"'});
+  // Compatibilidade com abas antigas: atualizar não é uma operação de dados.
+  // Valide o cookie localmente, sem esperar API/Supabase ou limpar caches da origem.
+  const allowed=await validCookie(readCookie(request),env.PILOT_COOKIE_SECRET,Date.now(),rolloutMode(env))
+   ||await validMemberCookie(readMemberCookie(request),env.PILOT_COOKIE_SECRET);
+  if(!allowed)return json({error:'Atualize a página para renovar seu acesso.'},403);
+  return json({success:true});
  }catch(error){return json({error:error?.message||'Não foi possível preparar a atualização.'},error?.status||503);}
 }
 async function checkAccess(request,env){
@@ -70,11 +73,12 @@ async function checkAccess(request,env){
  const authorization=request.headers.get('authorization')||'';
  if(!/^Bearer \S+$/.test(authorization))return deny({enabled:false},401);
  try{
-  const read=async(input)=>{let response=await env.API.fetch(input);if([500,502,503,504].includes(response.status)){await response.body?.cancel().catch(()=>{});response=await env.API.fetch(input);}return response;};
+  const read=async(input)=>{let response=await fetchPilotApi(env,input);if([500,502,503,504].includes(response.status)){await response.body?.cancel().catch(()=>{});response=await fetchPilotApi(env,input);}return response;};
   const configResponse=await read('https://axecloud.com.br/api/public-config');
   if(!configResponse.ok)throw Error('config');const config=await configResponse.json();
   const userResponse=await fetch(config.supabaseUrl+'/auth/v1/user',{headers:{apikey:config.supabaseAnonKey,Authorization:authorization}});
-  if(!userResponse.ok)return deny({enabled:false},401);
+  if(userResponse.status===401||userResponse.status===403)return deny({enabled:false},401);
+  if(!userResponse.ok)throw Error('auth service unavailable');
   const user=await userResponse.json();
   const mode=rolloutMode(env);
   if(mode==='pilot'&&memberInterfaceRolloutMode(env)!=='members'&&!PILOT_MANAGERS.some(m=>m.id===user.id)&&user.id!==MEMBER_PILOT.userId&&!user.email?.endsWith('@axecloud.internal')&&user.email!==MEMBER_PILOT.email)return deny({enabled:false});
@@ -137,21 +141,32 @@ async function checkAccess(request,env){
    if(memberResponse.status>=500)throw Error('profile unavailable');
    const member=memberResponse.ok?(await memberResponse.json()).data:null;
    if(!canUseMemberInterface(user,profile,member,memberInterfaceRolloutMode(env)))return deny({enabled:false});
-   if(requestedSpace==='manager')return deny({enabled:false,error:'O acesso de gestão foi revogado. Continue no seu espaço de membro.',code:'DELEGATION_REVOKED'},403);
+   if(requestedSpace==='manager'){
+    if(!env.PILOT_COOKIE_SECRET)throw Error('secret');
+    const response=json({enabled:false,error:'O acesso de gestão foi revogado. Continue no seu espaço de membro.',code:'DELEGATION_REVOKED'},403,{'Set-Cookie':cookieHeader('')});
+    response.headers.append('Set-Cookie',memberCookieHeader(await signedMemberCookie(env.PILOT_COOKIE_SECRET,{user:user.id,member:String(member.id),tenant:String(member.tenant_id||member.tenantId)})));
+    return response;
+   }
    if(!env.PILOT_COOKIE_SECRET)throw Error('secret');
    const tenantId=String(member.tenant_id||member.tenantId),memberId=String(member.id);
    const response=json({enabled:true,interface:'member',tenantId,memberId,profile,member,isCoAdmin:coAdminEligible});
    response.headers.append('Set-Cookie',memberCookieHeader(await signedMemberCookie(env.PILOT_COOKIE_SECRET,{user:user.id,member:memberId,tenant:tenantId})));
    if(!coAdminEligible)response.headers.append('Set-Cookie',cookieHeader(''));return response;
   }
-  if(!isPilotManager(user,profile,mode))return deny({enabled:false});
+  if(!isPilotManager(user,profile,mode,env.PILOT_SECONDARY_MANAGER_EMAIL))return deny({enabled:false});
+  if(env.moduleAccessState){
+   const state=await env.moduleAccessState(user.id);
+   if(state==='subscription_expired')return deny({enabled:false,code:'SUBSCRIPTION_REQUIRED'},403);
+   if(state!=='active')return deny({enabled:false},403);
+  }
   if(!env.PILOT_COOKIE_SECRET)throw Error('secret');
-  const tenantId=profile.tenant_id||user.id;const response=json({enabled:true,tenantId,profile},200,{'Set-Cookie':cookieHeader(await signedCookie(env.PILOT_COOKIE_SECRET,tenantId))});response.headers.append('Set-Cookie',memberCookieHeader(''));return response;
- }catch{return deny({enabled:false,error:'Não foi possível validar o acesso ao piloto.'},503);}
+  const tenantId=profile.tenant_id||user.id;const response=json({enabled:true,interface:'manager',tenantId,profile},200,{'Set-Cookie':cookieHeader(await signedCookie(env.PILOT_COOKIE_SECRET,tenantId))});response.headers.append('Set-Cookie',memberCookieHeader(''));return response;
+ }catch{return json({enabled:false,error:'Não foi possível validar o acesso ao piloto.'},503);}
 }
-function secure(response,pilot=false){const headers=new Headers(response.headers);headers.set('Cache-Control','private, no-store');headers.set('Vary','Cookie');headers.set('X-Content-Type-Options','nosniff');headers.set('X-Robots-Tag','noindex,nofollow');headers.set('X-AxeCloud-Interface',pilot?'pilot-5188':'current');if(pilot){headers.set('Content-Security-Policy',"default-src 'self'; script-src 'self' 'unsafe-inline' https://sdk.pagseguro.uol.com.br https://*.efi.com.br https://*.gerencianet.com.br https://tokenizer.sejaefi.com.br https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; media-src 'self' blob: https:; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://*.efi.com.br https://*.gerencianet.com.br https://tokenizer.sejaefi.com.br https://cloudflareinsights.com https://*.r2.cloudflarestorage.com https://*.r2.dev https://*.backblazeb2.com https://*.s3.us-east-005.backblazeb2.com; frame-src 'self' blob: https://vlaojhfwhqmwudqsumpi.supabase.co https://*.efi.com.br https://*.gerencianet.com.br https://tokenizer.sejaefi.com.br; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'self' https://*.efi.com.br https://*.gerencianet.com.br; upgrade-insecure-requests");headers.set('Strict-Transport-Security','max-age=31536000; includeSubDomains; preload');headers.set('Referrer-Policy','strict-origin-when-cross-origin');}return new Response(response.body,{status:response.status,headers});}
-export default {async fetch(request,env){
+function secure(response,pilot=false){const headers=new Headers(response.headers);headers.set('Cache-Control','private, no-store');headers.set('Vary','Cookie');headers.set('X-Content-Type-Options','nosniff');headers.set('X-Robots-Tag','noindex,nofollow');headers.set('X-AxeCloud-Interface',pilot?'pilot-5188':'current');if(pilot){headers.set('Permissions-Policy','camera=(self), microphone=(self), display-capture=(self), geolocation=(self)');headers.set('Content-Security-Policy',PILOT_CONTENT_SECURITY_POLICY);headers.set('Strict-Transport-Security','max-age=31536000; includeSubDomains; preload');headers.set('Referrer-Policy','strict-origin-when-cross-origin');}return new Response(response.body,{status:response.status,headers});}
+const pilotWorker = {async fetch(request,env){
  const url=new URL(request.url);
+ if(url.pathname==='/webhook/meta'){const target=new URL(request.url);target.pathname='/api/whatsapp/webhook';return fetchPilotApi(env,new Request(target,request));}
  if(request.method==='GET'&&[PILOT_PREFIX+'pilot-version.json',MEMBER_PREFIX+'pilot-version.json'].includes(url.pathname)){
   const target=new URL(request.url);target.pathname=url.pathname.startsWith(MEMBER_PREFIX)?'/member/pilot-version.json':'/pilot-version.json';target.search='';
   const asset=await env.ASSETS.fetch(new Request(target,request));const headers=new Headers(asset.headers);headers.set('Cache-Control','public, no-store, no-cache, must-revalidate');headers.set('X-Content-Type-Options','nosniff');headers.set('X-Robots-Tag','noindex,nofollow');
@@ -159,15 +174,16 @@ export default {async fetch(request,env){
  }
  if(url.pathname==='/api/pilot/version')return authenticatedPilotVersion(request,env);
  if(url.pathname==='/api/pilot/refresh')return refreshPilotAssets(request,env);
- if(/^\/api\/pilot\/support\/?$/.test(url.pathname))return json({error:'Atualize o painel e abra o menu Suporte para acessar seus chamados.'},410);
+ if(/^\/api\/pilot\/support\/?$/.test(url.pathname))return handlePilotSupport(request,env);
  if(url.pathname.startsWith('/api/pilot/library/'))return handlePilotLibrary(request,env);
  if(/^\/api\/pilot\/notices(\/.*)?$/.test(url.pathname))return handlePilotNotices(request,env);
- if(/^\/api\/pilot\/radar\/?$/.test(url.pathname))return handlePilotRadar(request,env);
+ if(/^\/api\/pilot\/radar\/?$/.test(url.pathname))return json({error:'Radar em atualização.'},423);
  if(['/api/pilot/signout','/api/pilot/member-signout'].includes(url.pathname)){
   if(request.method!=='POST'||!['https://axecloud.com.br','http://localhost:5188'].includes(request.headers.get('origin')))return json({success:false},403);
   const response=json({success:true},200,{'Set-Cookie':cookieHeader('')});response.headers.append('Set-Cookie',memberCookieHeader(''));return response;
  }
  if(url.pathname==='/api/pilot/interface-access')return checkAccess(request,env);
+ if(url.pathname==='/api/pilot'||url.pathname.startsWith('/api/pilot/'))return json({error:'Rota não encontrada.'},404);
  if(!['GET','HEAD'].includes(request.method))return new Response('Method Not Allowed',{status:405});
  // Match the aliases already declared by AppRouter without exposing pilot HTML.
  // Authorization and interface selection still happen at /dashboard.
@@ -178,6 +194,27 @@ export default {async fetch(request,env){
  const mode=rolloutMode(env);
  const allowed=await validCookie(readCookie(request),env.PILOT_COOKIE_SECRET,Date.now(),mode);
  const memberAllowed=await validMemberCookie(readMemberCookie(request),env.PILOT_COOKIE_SECRET);
+ // A signed interface cookie is not authorization for a blocked house.
+ if(allowed&&env.moduleAccessState){
+  try{
+   const identity=JSON.parse(new TextDecoder().decode(unbase64(readCookie(request).split('.')[0])));
+   const state=await env.moduleAccessState(identity.tenant);
+   if(state!=='active'){
+    if(url.pathname.startsWith(PILOT_PREFIX))return deny({error:'Acesso suspenso.'},403);
+    const original=await env.CURRENT_APP.fetch(request),headers=new Headers(original.headers);
+    headers.set('Cache-Control','private, no-store');headers.append('Set-Cookie',cookieHeader(''));headers.append('Set-Cookie',memberCookieHeader(''));
+    return new Response(original.body,{status:original.status,headers});
+   }
+  }catch{return json({error:'Não foi possível verificar o acesso à casa.'},503);}
+ }
+ if(memberAllowed&&!allowed&&/^\/dashboard\/?$/.test(url.pathname)&&url.searchParams.get('space')==='manager'&&!url.searchParams.has('classic')){
+  const target=new URL(request.url);target.searchParams.set('space','member');
+  return new Response(null,{status:302,headers:{Location:target.toString(),'Cache-Control':'private, no-store'}});
+ }
+ if(allowed&&!memberAllowed&&/^\/dashboard\/?$/.test(url.pathname)&&url.searchParams.get('space')==='member'&&!url.searchParams.has('classic')){
+  const target=new URL(request.url);target.searchParams.delete('space');
+  return new Response(null,{status:302,headers:{Location:target.toString(),'Cache-Control':'private, no-store'}});
+ }
  if(url.pathname.startsWith(MEMBER_PREFIX)){
   if(!memberAllowed)return new Response('Forbidden',{status:403,headers:{'Cache-Control':'no-store'}});
   const target=new URL(request.url);target.pathname='/member/'+url.pathname.slice(MEMBER_PREFIX.length);target.search='';
@@ -205,6 +242,11 @@ export default {async fetch(request,env){
  if(!original.headers.get('content-type')?.includes('text/html'))return original;
  // The current application's assets and document stay owned by the existing Worker.
  // Only an authenticated allowlisted manager receives the reload into the pilot.
- const bootstrap=pilotBootstrap([...PILOT_MANAGERS.map(m=>m.id),MEMBER_PILOT.userId],mode==='managers'||memberInterfaceRolloutMode(env)==='members');
- return secure(new HTMLRewriter().on('head',{element(head){head.prepend('<script>'+bootstrap+'</script>',{html:true});}}).transform(original));
+ const classicGuard="(()=>{if(location.pathname!='/dashboard'&&location.pathname!='/dashboard/')return;function check(){const u=new URL(location.href);if(!u.searchParams.has('classic')||(u.hash.slice(1).split('?')[0]||u.searchParams.get('tab'))!=='radar')return;location.replace('/dashboard?space=manager#radar')}check();addEventListener('hashchange',check);addEventListener('popstate',check)})();";
+ const bootstrap=classicGuard+pilotBootstrap([...PILOT_MANAGERS.map(m=>m.id),MEMBER_PILOT.userId],mode==='managers'||memberInterfaceRolloutMode(env)==='members');
+ // The same interface also runs on Node in the VPS, without HTMLRewriter.
+ const headers=new Headers(original.headers);headers.delete('Content-Length');headers.delete('Content-Encoding');headers.delete('ETag');
+ const html=(await original.text()).replace(/<head(?:\s[^>]*)?>/i,head=>head+'<script>'+bootstrap+'</script>');
+ return secure(new Response(html,{status:original.status,headers}));
 }};
+export default withAccountUpdate(pilotWorker, validCookie);

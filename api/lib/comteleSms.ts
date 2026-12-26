@@ -1,8 +1,11 @@
+import {tenantDispatchEnabled} from './tenantDispatchPolicy.js';
+import {deferNightOutbound} from './nightOutbound.js';
 /**
  * Integração oficial com a Comtele Gateway V4 (SMS e mensagens de contingência).
  * Permite envio de SMS direto e fallback automático quando a Meta rejeita a entrega no WhatsApp
  * (ex.: erro #131026 - número sem WhatsApp ativo, #131049 - limite de ecossistema da Meta).
  */
+import {isMonthlyCollectionMessage} from './memberMonthlyExemption.js';
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { formatFilhoMatricula } from "../../lib/filhoMatricula.js";
 
@@ -26,6 +29,8 @@ export interface ComteleSendResponse {
 }
 
 export interface ComteleSendResult {
+  queued?: boolean;
+  nightQueueId?: string;
   success: boolean;
   requestId?: string;
   status?: string;
@@ -67,7 +72,7 @@ export function isComteleConfigured(): boolean {
 export function normalizeSmsPhone(raw: string): string {
   let digits = String(raw || "").replace(/\D/g, "");
   if (!digits) return "";
-  if (!digits.startsWith("55") && (digits.length === 10 || digits.length === 11)) {
+  if (digits.length === 10 || digits.length === 11) {
     digits = `55${digits}`;
   }
   return digits;
@@ -99,6 +104,8 @@ const ELIGIBLE_SMS_TIPOS = [
 export function isEligibleSmsTipo(tipo?: string | null): boolean {
   const t = String(tipo || "").toLowerCase().trim();
   if (!t) return false;
+  // Platform announcements and owner messages never become member SMS.
+  if (/assinatura|zelador|resumo|dica_do_dia|admin_|platform_|atualizacao_|comprovante|receipt_review/.test(t)) return false;
   return ELIGIBLE_SMS_TIPOS.some((eligible) => t.includes(eligible));
 }
 
@@ -158,6 +165,10 @@ export async function sendComteleSms(input: {
   tag?: string;
   custom?: string;
   apiKeyOverride?: string;
+  signal?: AbortSignal;
+  source?: string;
+  tenantId?: string;
+  metadata?: Record<string,unknown>;
 }): Promise<ComteleSendResult> {
   const apiKey = input.apiKeyOverride || getComteleApiKey();
   if (!apiKey) {
@@ -174,6 +185,10 @@ export async function sendComteleSms(input: {
     return { success: false, error: "Mensagem SMS vazia" };
   }
 
+  const deferred=await deferNightOutbound({kind:'sms',recipient:phone,source:input.source||input.tag,
+    payload:{message,tag:input.tag,custom:input.custom,source:input.source},tracking:{tenantId:input.tenantId,metadata:input.metadata}});
+  if(deferred)return{success:true,...deferred,status:'night_queued',phone};
+
   try {
     const payload = {
       messages: [
@@ -188,6 +203,7 @@ export async function sendComteleSms(input: {
     };
 
     const res = await fetch(`${COMTELE_GATEWAY_URL}/messages/sms/batch/send`, {
+      signal: input.signal,
       method: "POST",
       headers: {
         "x-api-key": apiKey,
@@ -236,24 +252,34 @@ export async function sendComteleSms(input: {
 }
 
 /** Extrai detalhes de data/hora amigáveis da mensagem de gira */
-function parseGiraDetails(raw: string): { titulo: string; dataHora: string } {
+export function parseGiraDetails(raw: string): { titulo: string; dataHora: string } {
   const clean = raw.replace(/\[[^\]]+\]/g, "").trim();
-  const parts = clean.split("—");
+  // Divide por traço comum (-), meia-risca (–) ou travessão (—)
+  const parts = clean.split(/\s*[-–—]\s*/);
 
   let tituloPart = parts[0] || "Gira";
-  tituloPart = tituloPart.replace(/^Gira(?:\s*\([^)]*\))?:?\s*/i, "").trim();
+  // Remove prefixos como "Gira (corrente):" ou sufixos de terreiro redundantes "(Ilè ...)"
+  tituloPart = tituloPart
+    .replace(/^Gira(?:\s*\([^)]*\))?:?\s*/i, "")
+    .replace(/\s*\([^)]*(?:il[eèé]|terreiro|tenda|centro|casa|às[eé]|as[eé])[^)]*\)/i, "")
+    .trim();
   const titulo = tituloPart || "Gira";
 
   let dataHora = "";
   if (parts.length > 1) {
-    const afterDash = parts[1].trim();
-    const dateMatch = afterDash.match(/(\d{1,2}\/\d{1,2}(?:\/\d{2,4})?)(?:\s+(\d{1,2}:\d{2}))?/);
-    if (dateMatch) {
-      const dataStr = dateMatch[1];
-      const dataParts = dataStr.split("/");
-      const dataFmt = dataParts.length >= 2 ? `${dataParts[0]}/${dataParts[1]}` : dataStr;
-      const horaFmt = dateMatch[2] ? ` às ${dateMatch[2]}` : "";
-      dataHora = ` dia ${dataFmt}${horaFmt}`;
+    const afterDash = parts.slice(1).join(" — ").trim();
+    const relativeMatch = afterDash.match(/\b(hoje|amanhã|amanha)\s*(?:às|as)?\s*(\d{1,2}:\d{2})/i);
+    if (relativeMatch) {
+      dataHora = ` ${relativeMatch[1].toLowerCase()} às ${relativeMatch[2]}`;
+    } else {
+      const dateMatch = afterDash.match(/(\d{1,2}\/\d{1,2}(?:\/\d{2,4})?)(?:\s+(?:às\s+)?(\d{1,2}:\d{2}))?/i);
+      if (dateMatch) {
+        const dataStr = dateMatch[1];
+        const dataParts = dataStr.split("/");
+        const dataFmt = dataParts.length >= 2 ? `${dataParts[0]}/${dataParts[1]}` : dataStr;
+        const horaFmt = dateMatch[2] ? ` às ${dateMatch[2]}` : "";
+        dataHora = ` dia ${dataFmt}${horaFmt}`;
+      }
     }
   }
 
@@ -328,7 +354,7 @@ export function buildSmsFallbackMessage(input: BuildSmsFallbackInput | string, l
     const emailStr = opts.email?.trim()
       ? `seu e-mail (${opts.email.trim()}), `
       : "seu e-mail, ";
-    return `${saudacao}Seu acesso ao AxéCloud${terreiro} está pronto! Login: ${emailStr}celular${matriculaStr}. Senha: 6 primeiros dígitos do seu CPF. Acesse: https://axecloud.com.br/entrar`;
+    return `${saudacao}Seu acesso ao AxéCloud${terreiro} está pronto! Login: ${emailStr}celular${matriculaStr}. Use a senha recebida da zeladoria. Acesse: https://axecloud.com.br/entrar`;
   }
 
   // 3. MENSALIDADES E COBRANÇAS
@@ -373,6 +399,12 @@ export async function triggerSmsFallbackForFailedDelivery(
     nomeTerreiro?: string | null;
   }
 ): Promise<{ sent: boolean; requestId?: string; reason?: string }> {
+  // A fallback is exclusively a communication to an identified member of this house.
+  // Never infer the recipient role from words in the WhatsApp template name.
+  if (!opts.filhoId || !opts.tenantId) {
+    return { sent: false, reason: "SMS automático exclusivo para membro identificado; avisos de zelador não usam contingência." };
+  }
+  if(opts.tenantId&&!await tenantDispatchEnabled(sb,opts.tenantId,opts.tipo))return {sent:false,reason:'Disparos do módulo desativados pela zeladoria'};
   if (!isComteleConfigured()) {
     return { sent: false, reason: "Comtele nao configurada" };
   }
@@ -392,34 +424,40 @@ export async function triggerSmsFallbackForFailedDelivery(
     };
   }
 
+  const {data: member, error: memberError} = await sb.from("filhos_de_santo")
+    .select("id,nome,email,data_entrada,tenant_id,lider_id,user_id,whatsapp_phone,mensalidade_isento")
+    .eq("id", opts.filhoId).maybeSingle();
+  if (memberError || !member || ![member.tenant_id, member.lider_id].includes(opts.tenantId)
+      || member.user_id === opts.tenantId || normalizeSmsPhone(String(member.whatsapp_phone || "")) !== phone) {
+    return { sent: false, reason: "Membro, telefone e vínculo com o terreiro não conferem; nenhum SMS enviado." };
+  }
+  if (isMonthlyCollectionMessage(opts.tipo) && member.mensalidade_isento === true) {
+    return {sent:false,reason:'Membro isento de mensalidade; nenhum SMS enviado.'};
+  }
+  const {data: owner, error: ownerError} = await sb.from("perfil_lider")
+    .select("id,whatsapp,whatsapp_publico").eq("id", opts.tenantId).maybeSingle();
+  const ownerAuth = await sb.auth.admin.getUserById(opts.tenantId);
+  if (ownerError || !owner || ownerAuth.error || !ownerAuth.data.user) {
+    return { sent: false, reason: "Não foi possível conferir o destinatário; nenhum SMS enviado." };
+  }
+  const metadata = ownerAuth.data.user.user_metadata || {};
+  const ownerPhones = [owner.whatsapp, owner.whatsapp_publico, metadata.whatsapp,
+    metadata.telefone, metadata.phone, ownerAuth.data.user.phone]
+    .filter(Boolean).map(value => normalizeSmsPhone(String(value)));
+  if (ownerPhones.includes(phone)) {
+    return { sent: false, reason: "Telefone do zelador não recebe SMS de contingência de membro." };
+  }
+
   const original = String(opts.mensagemOriginal || "");
   if (original.includes("[sms:comtele")) {
     return { sent: false, reason: "SMS de contingencia ja enviado anteriormente" };
   }
 
-  // Busca dados completos do membro e do terreiro para personalizar o SMS
-  let nomeMembro = opts.nomeMembro ? opts.nomeMembro.trim().split(" ")[0] : "";
-  let matricula = "";
-  let email = "";
+  // Use the member just validated; do not personalize an owner notice as a debt.
+  let nomeMembro = String(member.nome || "").trim().split(" ")[0];
+  const matricula = formatFilhoMatricula(String(member.id), member.data_entrada);
+  const email = member.email ? String(member.email).trim() : "";
   let nomeTerreiro = opts.nomeTerreiro ? opts.nomeTerreiro.trim() : "";
-
-  if (opts.filhoId && (!nomeMembro || !matricula || !email)) {
-    try {
-      const { data: filho } = await sb
-        .from("filhos_de_santo")
-        .select("id, nome, email, data_entrada, tenant_id")
-        .eq("id", opts.filhoId)
-        .maybeSingle();
-
-      if (filho) {
-        if (!nomeMembro) nomeMembro = String(filho.nome || "").trim().split(" ")[0]; // Primeiro nome (ex.: "Janiel", "Gisele")
-        matricula = formatFilhoMatricula(String(filho.id), filho.data_entrada);
-        if (!email) email = filho.email ? String(filho.email).trim() : "";
-      }
-    } catch {
-      /* fallback se não conseguir consultar */
-    }
-  }
 
   const tid = opts.tenantId;
   if (tid && !nomeTerreiro) {
@@ -455,10 +493,14 @@ export async function triggerSmsFallbackForFailedDelivery(
     };
   }
 
+  if(opts.tenantId&&!await tenantDispatchEnabled(sb,opts.tenantId,opts.tipo))return {sent:false,reason:"Disparos desativados pela zeladoria antes do envio"};
   const result = await sendComteleSms({
     phone,
     message: smsText,
     tag: "fallback_meta",
+    source:opts.tipo,
+    tenantId:opts.tenantId,
+    metadata:{filhoId:opts.filhoId},
     custom: opts.logId || opts.tipo,
   });
 
@@ -467,6 +509,7 @@ export async function triggerSmsFallbackForFailedDelivery(
     return { sent: false, reason: result.error };
   }
 
+  if(result.queued)return{sent:true,requestId:'night_'+result.nightQueueId,reason:'SMS aguardando liberação do modo noturno.'};
   const requestId = result.requestId || `sms_${Date.now()}`;
   console.log(`[SMS CONTINGENCY] SMS entregue à Comtele para ${phone} (reqId=${requestId})`);
 

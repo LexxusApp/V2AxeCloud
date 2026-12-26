@@ -8,6 +8,7 @@ import {
 import type { Session } from "@supabase/supabase-js";
 import { Loader2 } from "lucide-react";
 import AppFooter from "../AppFooter";
+import SystemMaintenanceNotice from "./SystemMaintenanceNotice";
 import AppTopNav from "./AppTopNav";
 import { AppContextPrompts } from "./AppContextPrompts";
 import { AppRuntimeOverlays } from "./AppRuntimeOverlays";
@@ -182,6 +183,7 @@ export default function AppShellRenderer(props: Props) {
             planName={tenantData?.plan}
             onLogout={() => performFastLogout()}
           >
+            <SystemMaintenanceNotice sessionKey={session.user.id} />
             <Suspense
               fallback={
                 <div className="flex min-h-[60vh] items-center justify-center">
@@ -237,6 +239,7 @@ export default function AppShellRenderer(props: Props) {
           onFilhoFotoUpdated={setFilhoFotoUrl}
         />
         <div className="app-v3-scroll app-v5-canvas relative z-0 min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden bg-[#F7F3EA] pb-[env(safe-area-inset-bottom,0px)] min-[880px]:pl-[var(--app-sidebar-width,15rem)]">
+          <SystemMaintenanceNotice sessionKey={session.user.id} />
           <main
             className="app-page-shell flex min-h-full w-full min-w-0 max-w-full flex-col overflow-x-hidden"
             data-role={userRole ?? undefined}

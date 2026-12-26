@@ -7,7 +7,6 @@ import {
 } from "../../src/services/evolution.service.js";
 import { sendEvolutionTextQueued } from "./evolutionSendQueue.js";
 import {
-  dispatchZeladorWelcomeWhatsApp,
   loadWelcomeMessageConfig,
   normalizeBrazilMsisdn,
   renderWelcomeMessage,
@@ -26,6 +25,7 @@ import { isPlausibleDiretorioCoordinate } from "../../lib/diretorioCoordinates.j
 import { slugifyCidadeOnly } from "./diretorioSlug.js";
 import { slugifyBairro } from "../../lib/diretorioBairro.js";
 import { normalizeBrazilPhone } from "../../lib/brazilPhone.js";
+import { isBrazilState } from "../../lib/brazilStates.js";
 import {
   normalizePaymentStatus,
   paymentEventKey,
@@ -38,6 +38,8 @@ export type RegisterTenantInput = {
   nome_terreiro: string;
   nome_zelador: string;
   whatsapp: string;
+  whatsapp_publico?: string;
+  acceptedTermsVersion?: string;
   billingCycle?: BillingCycle;
   cep: string;
   endereco: string;
@@ -47,7 +49,7 @@ export type RegisterTenantInput = {
   cidade: string;
   estado: string;
   descricao_publica?: string;
-  publicar_no_mapa: boolean;
+  publicar_no_mapa?: boolean;
 };
 
 export type RegisterTenantResult = {
@@ -119,7 +121,7 @@ async function geocodeRegistrationAddress(address: string, city: string, state: 
   return null;
 }
 
-/** Preço do onboarding Premium: catálogo → env → fallback R$ 69,90. */
+/** Preço do onboarding Premium: mensalidade padrão conforme a criação da conta da casa. */
 export async function resolvePremiumOnboardingAmountCents(
   supabaseAdmin: SupabaseClient,
   tenantId?: string | null,
@@ -140,6 +142,8 @@ export async function registerNewTenant(
   const nome_terreiro = String(input.nome_terreiro || "").trim();
   const nome_zelador = String(input.nome_zelador || "").trim();
   const whatsapp = normalizeBrazilPhone(input.whatsapp);
+  const publicarNoMapa = input.publicar_no_mapa === true;
+  const publicPhone = publicarNoMapa ? (input.whatsapp_publico === undefined ? whatsapp : normalizeBrazilPhone(input.whatsapp_publico)) || "" : "";
   const billingCycle = normalizeBillingCycle(input.billingCycle);
   const cep = String(input.cep || "").replace(/\D/g, "").slice(0, 8);
   const logradouro = String(input.endereco || "").trim().slice(0, 220);
@@ -149,12 +153,14 @@ export async function registerNewTenant(
   const cidade = String(input.cidade || "").trim().slice(0, 120);
   const estado = String(input.estado || "").trim().toUpperCase().slice(0, 2);
   const descricaoPublica = String(input.descricao_publica || "").trim().slice(0, 1200);
-  const publicarNoMapa = input.publicar_no_mapa === true;
 
   if (!email || !password) {
     throw Object.assign(new Error("E-mail e senha são obrigatórios."), {
       status: 400,
     });
+  }
+  if (/@axecloud\.internal$/i.test(email) || /^filho_.*@axecloud\.com$/i.test(email)) {
+    throw Object.assign(new Error("Este endereço de e-mail é reservado ao sistema."), { status: 400 });
   }
   const passwordCheck = validateStrongPassword(password);
   if (passwordCheck.ok === false) {
@@ -164,17 +170,15 @@ export async function registerNewTenant(
   if (!nome_terreiro) {
     throw Object.assign(new Error("Informe o nome do terreiro."), { status: 400 });
   }
-  if (!whatsapp) {
+  if (!whatsapp || /^0{8}$/.test(whatsapp.slice(-8))) {
     throw Object.assign(new Error("Informe um WhatsApp brasileiro válido com DDD."), { status: 400 });
   }
+  if (publicarNoMapa && !publicPhone) throw Object.assign(new Error("Informe o WhatsApp público da casa com DDD."), {status:400});
   if (!/^\d{8}$/.test(cep)) {
     throw Object.assign(new Error("Informe um CEP válido."), { status: 400 });
   }
-  if (logradouro.length < 3 || numero.length < 1 || bairro.length < 2 || cidade.length < 2 || !/^[A-Z]{2}$/.test(estado)) {
+  if (logradouro.length < 3 || numero.length < 1 || bairro.length < 2 || cidade.length < 2 || !isBrazilState(estado)) {
     throw Object.assign(new Error("Complete o endereço da casa antes de criar a conta."), { status: 400 });
-  }
-  if (!publicarNoMapa) {
-    throw Object.assign(new Error("Autorize a publicação dos dados informados para incluir a casa no mapa."), { status: 400 });
   }
 
   const enderecoCompleto = [
@@ -219,230 +223,89 @@ export async function registerNewTenant(
   const tenantId = user.id;
   const now = new Date().toISOString();
 
-  const { error: profileError } = await supabaseAdmin.from("perfil_lider").upsert(
-    {
-      id: tenantId,
-      email,
-      nome_terreiro,
-      cargo: nome_zelador || null,
-      role: "admin",
-      tenant_id: tenantId,
-      whatsapp_publico: whatsapp.replace(/\D/g, "").slice(0, 15) || null,
-      descricao_publica: descricaoPublica || null,
-      updated_at: now,
-    },
-    { onConflict: "id" }
-  );
-  if (profileError) {
-    await supabaseAdmin.auth.admin.deleteUser(tenantId).catch(() => undefined);
-    throw profileError;
-  }
-
-  // O Radar nasce preenchido junto com a conta. A publicação só acontece após
-  // consentimento explícito e geocodificação válida; se o serviço externo não
-  // responder, os dados permanecem salvos para confirmação posterior no Radar.
-  const radarSlugBase = nome_terreiro
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 52) || "casa-de-axe";
-  const coordinates = await geocodeRegistrationAddress(enderecoCompleto, cidade, estado);
-  const radarPublicado = publicarNoMapa && Boolean(coordinates);
-
-  // Procura se já existe um perfil deste terreiro no mapa (ex: importado do Google Maps não reivindicado)
-  let existingDirId: string | null = null;
-  const phoneDigits = whatsapp.replace(/\D/g, "");
-  const digits8 = phoneDigits.slice(-8);
-
-  if (digits8.length >= 8) {
-    const { data: matchedByPhone } = await supabaseAdmin
-      .from("terreiros_diretorio")
-      .select("id, nome, slug, telefone, whatsapp_atendimento")
-      .is("claimed_by_tenant_id", null)
-      .or(`telefone.ilike.%${digits8}%,whatsapp_atendimento.ilike.%${digits8}%`)
-      .limit(1)
-      .maybeSingle();
-    if (matchedByPhone?.id) {
-      existingDirId = matchedByPhone.id;
-    }
-  }
-
-  if (!existingDirId && nome_terreiro.trim()) {
-    const trimmedNome = nome_terreiro.trim();
-    const { data: matchedByName } = await supabaseAdmin
-      .from("terreiros_diretorio")
-      .select("id, nome, slug")
-      .is("claimed_by_tenant_id", null)
-      .ilike("estado", estado.trim())
-      .ilike("cidade", cidade.trim())
-      .ilike("nome", trimmedNome)
-      .limit(1)
-      .maybeSingle();
-    if (matchedByName?.id) {
-      existingDirId = matchedByName.id;
-    }
-  }
-
-  if (!existingDirId && nome_terreiro.trim()) {
-    const trimmedNome = nome_terreiro.trim();
-    const { data: matchedBySubstr } = await supabaseAdmin
-      .from("terreiros_diretorio")
-      .select("id, nome, slug")
-      .is("claimed_by_tenant_id", null)
-      .ilike("estado", estado.trim())
-      .ilike("cidade", cidade.trim())
-      .ilike("nome", `%${trimmedNome}%`)
-      .limit(1)
-      .maybeSingle();
-    if (matchedBySubstr?.id) {
-      existingDirId = matchedBySubstr.id;
-    }
-  }
-
-  if (existingDirId) {
-    // Vincula o perfil original já existente no mapa ao novo zelador
-    const updatePayload: Record<string, unknown> = {
-      claimed_by_tenant_id: tenantId,
-      verified_at: now,
-      updated_at: now,
-    };
-    if (coordinates) {
-      updatePayload.latitude = coordinates.lat;
-      updatePayload.longitude = coordinates.lng;
-      updatePayload.coordinate_source = "public_register_address";
-    }
-    if (enderecoCompleto) updatePayload.endereco = enderecoCompleto;
-    if (cep) updatePayload.cep = cep;
-    if (bairro) {
-      updatePayload.bairro = bairro;
-      updatePayload.bairro_slug = slugifyBairro(bairro);
-    }
-    if (descricaoPublica) updatePayload.descricao_publica = descricaoPublica;
-    if (phoneDigits) {
-      updatePayload.whatsapp_atendimento = phoneDigits.slice(0, 15);
-    }
-    if (radarPublicado) {
-      updatePayload.publicacao_status = "publicado";
-      updatePayload.publicado_em = now;
-    }
-    const { error: radarUpdateErr } = await supabaseAdmin
-      .from("terreiros_diretorio")
-      .update(updatePayload)
-      .eq("id", existingDirId);
-    if (radarUpdateErr) {
-      console.warn("[onboarding] Falha ao vincular perfil existente no Radar:", radarUpdateErr.message);
-    }
-  } else {
-    // Insere novo perfil caso a casa realmente não estivesse no mapa
-    const { error: radarError } = await supabaseAdmin.from("terreiros_diretorio").insert({
-      nome: nome_terreiro,
-      cep,
-      endereco: enderecoCompleto,
-      telefone: whatsapp.replace(/\D/g, "").slice(0, 15) || null,
-      link_maps: null,
-      cidade,
-      estado,
-      slug: `${radarSlugBase}-${tenantId.replace(/-/g, "").slice(0, 8)}`,
-      cidade_slug: slugifyCidadeOnly(cidade),
-      bairro,
-      bairro_slug: slugifyBairro(bairro),
-      tipo: "terreiro",
-      claimed_by_tenant_id: tenantId,
-      descricao_publica: descricaoPublica || null,
-      latitude: coordinates?.lat ?? null,
-      longitude: coordinates?.lng ?? null,
-      coordinate_source: coordinates ? "public_register_address" : "public_register_pending",
-      publicacao_status: radarPublicado ? "publicado" : "rascunho",
-      publicado_em: radarPublicado ? now : null,
-    });
-    if (radarError) {
-      // Não desfaz o cadastro: a tela Radar também repara contas sem perfil.
-      console.warn("[onboarding] Radar draft:", radarError.message);
-    }
-  }
-
   const trialEndsAt = trialExpiresAtFromNow();
-
-  const { error: subError } = await upsertSubscriptionResilient(supabaseAdmin, {
-    id: tenantId,
-    tenant_id: tenantId,
-    plan: "premium",
-    status: "active",
-    expires_at: trialEndsAt,
-    efi_charge_id: null,
-    payment_provider: (efi ?? resolveEfiEnv()) ? "efi" : null,
-    billing_cycle: billingCycle,
-    pending_since: null,
-    updated_at: now,
-  });
-
-  if (subError) {
-    console.error("[onboarding] subscription upsert:", subError.message);
-    throw Object.assign(
-      new Error(
-        "Cadastro criado, mas não foi possível registrar a assinatura pendente. Aplique as migrations Supabase (colunas EFI) e tente novamente."
-      ),
-      { status: 503 }
+  let savingSubscription = false;
+  try {
+    const { error: profileError } = await supabaseAdmin.from("perfil_lider").upsert(
+      {
+        id: tenantId,
+        email,
+        nome_terreiro,
+        cargo: nome_zelador || null,
+        role: "admin",
+        ...(input.acceptedTermsVersion === "2026-05-15" ? {
+          terms_accepted_version: input.acceptedTermsVersion,
+          terms_accepted_at: now,
+        } : {}),
+        tenant_id: tenantId,
+        whatsapp_publico: publicarNoMapa ? publicPhone.replace(/\D/g, "").slice(0, 15) : null,
+        descricao_publica: publicarNoMapa ? descricaoPublica || null : null,
+        updated_at: now,
+      },
+      { onConflict: "id" }
     );
+    if (profileError) throw profileError;
+    savingSubscription = true;
+    const { error: subError } = await upsertSubscriptionResilient(supabaseAdmin, {
+      id: tenantId,
+      tenant_id: tenantId,
+      plan: "premium",
+      status: "active",
+      expires_at: trialEndsAt,
+      efi_charge_id: null,
+      payment_provider: (efi ?? resolveEfiEnv()) ? "efi" : null,
+      billing_cycle: billingCycle,
+      pending_since: null,
+      updated_at: now,
+    });
+
+    if (subError) throw subError;
+  } catch (error) {
+    // Compensar apenas o usuário criado nesta tentativa, antes de qualquer publicação.
+    try {
+      for (const table of ["subscriptions", "perfil_lider"]) {
+        const result = await supabaseAdmin.from(table).delete().eq("id", tenantId);
+        if (result.error) throw result.error;
+      }
+      const removed = await supabaseAdmin.auth.admin.deleteUser(tenantId);
+      if (removed.error) throw removed.error;
+    } catch {
+      console.error("[onboarding] Revisar cadastro incompleto", tenantId);
+      throw Object.assign(new Error("Cadastro incompleto. Fale com o suporte."), { status: 503 });
+    }
+    if (!savingSubscription) throw Object.assign(new Error("Não foi possível criar o perfil. Tente novamente."), { status: 503 });
+    throw Object.assign(new Error("Não foi possível iniciar o teste. Tente novamente."), { status: 503 });
   }
 
-  // Boas-vindas WhatsApp no cadastro público (Meta template boas_vindas_zelador).
-  // Sem senha no follow-up: o zelador criou a própria senha no formulário.
-  try {
-    const cfg = await loadWelcomeMessageConfig(supabaseAdmin);
-    if (cfg.enabled) {
-      const msisdn = normalizeBrazilMsisdn(whatsapp || "");
-      if (msisdn) {
-        const freeText = renderWelcomeMessage(
-          "Axé, {{nome_zelador}}! 🌿\n" +
-            "Seu terreiro *{{nome_terreiro}}* foi cadastrado no AxéCloud com sucesso.\n\n" +
-            "Entre no painel com o e-mail {{email}} e a senha que você criou.\n" +
-            "Site: {{site}}\n\n" +
-            "📘 Instruções de uso: https://axecloud.com.br/instrucoes\n\n" +
-            "— {{assinatura}}",
-          {
-            nome_terreiro,
-            nome_zelador,
-            email,
-            site: cfg.loginUrl || resolvePublicAppUrl(),
-            assinatura: cfg.signature,
-          }
-        );
-        void dispatchZeladorWelcomeWhatsApp({
-          msisdn,
-          freeText,
-          nome_zelador,
-          nome_terreiro,
-          email,
-          site: cfg.loginUrl || resolvePublicAppUrl(),
-          sb: supabaseAdmin,
-          tenantId,
-          // sem senha → só o template Meta (ou freeText), sem follow-up de credenciais
-        })
-          .then((r) =>
-            console.log(
-              `[onboarding] Welcome WhatsApp cadastro público (${r.channel}) → ${msisdn}`,
-              r?.messageId || "",
-              r?.logged ? "logged" : "no-log"
-            )
-          )
-          .catch((err) =>
-            console.error(
-              `[onboarding] Welcome WhatsApp cadastro público falhou (${msisdn}):`,
-              err?.message || err
-            )
-          );
-      } else {
-        console.log("[onboarding] Welcome WhatsApp: número ausente/inválido — pulado.");
-      }
+  // A new registration never claims a historical listing by a phone/name match.
+  // Existing listings require the separate, administrator-approved claim flow.
+  let radarPublicado = false;
+  if (publicarNoMapa) {
+    try {
+      const coordinates = await geocodeRegistrationAddress(enderecoCompleto, cidade, estado);
+      const hasCoordinates = Boolean(coordinates);
+      const publicContact = normalizeBrazilPhone((input as any).whatsapp_publico ?? whatsapp) || whatsapp;
+      const radarSlugBase = nome_terreiro.normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+        .toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0,52) || "casa-de-axe";
+      const { error: radarError } = await supabaseAdmin.from("terreiros_diretorio").insert({
+        nome: nome_terreiro, cep, endereco: enderecoCompleto,
+        telefone: publicContact.replace(/\D/g, "").slice(0,15),
+        whatsapp_atendimento: publicContact.replace(/\D/g, "").slice(0,15),
+        link_maps: null, cidade, estado,
+        slug: `${radarSlugBase}-${tenantId.replace(/-/g, "").slice(0,8)}`,
+        cidade_slug: slugifyCidadeOnly(cidade), bairro, bairro_slug: slugifyBairro(bairro),
+        tipo: "terreiro", claimed_by_tenant_id: tenantId,
+        descricao_publica: descricaoPublica || null,
+        latitude: coordinates?.lat ?? null, longitude: coordinates?.lng ?? null,
+        coordinate_source: coordinates ? "public_register_address" : "public_register_pending",
+        publicacao_status: hasCoordinates ? "publicado" : "rascunho",
+        publicado_em: hasCoordinates ? now : null,
+      });
+      if (radarError) throw radarError;
+      radarPublicado = hasCoordinates;
+    } catch {
+      console.warn("[onboarding] Publicação no mapa não confirmada.");
     }
-  } catch (welErr: unknown) {
-    console.error(
-      "[onboarding] Welcome WhatsApp setup:",
-      welErr instanceof Error ? welErr.message : welErr
-    );
   }
 
   void import("./opsAlertWhatsApp.js")
@@ -603,35 +466,6 @@ export async function registerApprovedClaimTenant(
       p_tenant_id: tenantId,
     });
     if (linkError) throw linkError;
-
-    try {
-      const cfg = await loadWelcomeMessageConfig(supabaseAdmin);
-      const msisdn = normalizeBrazilMsisdn(whatsapp);
-      if (cfg.enabled && msisdn) {
-        const freeText = renderWelcomeMessage(
-          "Axé, {{nome_zelador}}! 🌿\nSua casa *{{nome_terreiro}}* foi ativada no AxéCloud.\n\nEntre com {{email}} e a senha que você criou.\nSite: {{site}}\n\n— {{assinatura}}",
-          {
-            nome_terreiro: nomeTerreiro,
-            nome_zelador: nomeZelador,
-            email,
-            site: cfg.loginUrl || resolvePublicAppUrl(),
-            assinatura: cfg.signature,
-          },
-        );
-        void dispatchZeladorWelcomeWhatsApp({
-          msisdn,
-          freeText,
-          nome_zelador: nomeZelador,
-          nome_terreiro: nomeTerreiro,
-          email,
-          site: cfg.loginUrl || resolvePublicAppUrl(),
-          sb: supabaseAdmin,
-          tenantId,
-        }).catch((error) => console.error("[claim-activation] welcome:", error instanceof Error ? error.message : error));
-      }
-    } catch (error) {
-      console.warn("[claim-activation] welcome setup:", error instanceof Error ? error.message : error);
-    }
 
     void import("./opsAlertWhatsApp.js")
       .then(({ notifyOpsNewTerreiro }) => notifyOpsNewTerreiro({

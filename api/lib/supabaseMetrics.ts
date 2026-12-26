@@ -7,6 +7,7 @@ import {
   getSupabaseServerServiceKey,
   getSupabaseServerUrl,
 } from "./supabaseServerEnv.js";
+import { collectVpsMetrics } from "./vpsMetrics.js";
 
 export type MetricFormat = "number" | "bytes" | "percent" | "boolean" | "ms";
 
@@ -139,6 +140,31 @@ export type SupabaseMetricsSnapshot = {
 let cache: { expires: number; payload: SupabaseMetricsSnapshot } | null = null;
 const CACHE_TTL_MS = 55_000;
 
+function completeSnapshot(parsed: ParsedMetricSeries[], base: SupabaseMetricsSnapshot): SupabaseMetricsSnapshot {
+  const definitions = process.env.SUPABASE_METRICS_MODE === 'vps' ? [
+    ...METRIC_DEFS,
+    { name: 'pg_database_size_bytes', label: 'Tamanho do banco PostgreSQL', group: 'Banco da VPS', format: 'bytes', agg: 'max' },
+    { name: 'pg_postmaster_uptime_seconds', label: 'PostgreSQL ativo (segundos)', group: 'Banco da VPS', format: 'number', agg: 'max' },
+  ] as MetricDef[] : METRIC_DEFS;
+  const items = buildSnapshotItems(parsed, definitions);
+  enrichConnectionWarnings(items);
+  const groups: Record<string, MetricSnapshotItem[]> = {};
+  for (const item of items) {
+    (groups[item.group] ||= []).push(item);
+  }
+  const payload: SupabaseMetricsSnapshot = {
+    ...base,
+    configured: true,
+    available: true,
+    scrapedAt: new Date().toISOString(),
+    seriesCount: parsed.length,
+    groups,
+    ...buildMetricsDashboard(parsed),
+  };
+  cache = { expires: Date.now() + CACHE_TTL_MS, payload };
+  return payload;
+}
+
 function parsePrometheusLines(text: string): ParsedMetricSeries[] {
   const out: ParsedMetricSeries[] = [];
   for (const line of text.split("\n")) {
@@ -258,7 +284,8 @@ export async function fetchSupabaseMetricsSnapshot(options?: {
   const url = getSupabaseServerUrl();
   const projectRef = getSupabaseProjectRef(url);
   const password = getSupabaseMetricsPassword();
-  const studioUrl = projectRef ? `https://supabase.com/dashboard/project/${projectRef}` : null;
+  const selfHosted = process.env.SUPABASE_METRICS_MODE === 'vps';
+  const studioUrl = selfHosted ? url || null : projectRef ? `https://supabase.com/dashboard/project/${projectRef}` : null;
 
   const emptyDash = {
     gauges: [] as MetricsDashboardExtras["gauges"],
@@ -276,9 +303,9 @@ export async function fetchSupabaseMetricsSnapshot(options?: {
   };
 
   const base: SupabaseMetricsSnapshot = {
-    configured: Boolean(projectRef && password),
+    configured: Boolean((projectRef || selfHosted) && password),
     available: false,
-    projectRef,
+    projectRef: selfHosted ? 'VPS' : projectRef,
     scrapedAt: null,
     seriesCount: 0,
     docsUrl,
@@ -286,6 +313,15 @@ export async function fetchSupabaseMetricsSnapshot(options?: {
     groups: {},
     ...emptyDash,
   };
+
+  if (selfHosted && url && getSupabaseServerServiceKey()) {
+    if (!options?.bypassCache && cache && cache.expires > Date.now()) return cache.payload;
+    try {
+      return completeSnapshot(await collectVpsMetrics(), base);
+    } catch (error) {
+      return { ...base, error: error instanceof Error ? error.message : 'Métricas da VPS indisponíveis.' };
+    }
+  }
 
   if (!projectRef || !password) {
     return {
@@ -328,36 +364,7 @@ export async function fetchSupabaseMetricsSnapshot(options?: {
     }
 
     const text = await res.text();
-    const parsed = parsePrometheusLines(text);
-    const items = buildSnapshotItems(parsed, METRIC_DEFS);
-    enrichConnectionWarnings(items);
-
-    const groups: Record<string, MetricSnapshotItem[]> = {};
-    for (const item of items) {
-      if (!groups[item.group]) groups[item.group] = [];
-      groups[item.group].push(item);
-    }
-
-    const dashboard = buildMetricsDashboard(parsed);
-
-    const payload: SupabaseMetricsSnapshot = {
-      configured: true,
-      available: true,
-      projectRef,
-      scrapedAt: new Date().toISOString(),
-      seriesCount: parsed.length,
-      docsUrl,
-      studioUrl,
-      groups,
-      gauges: dashboard.gauges,
-      history: dashboard.history,
-      historyMaxPoints: dashboard.historyMaxPoints,
-      scrapeIntervalSec: dashboard.scrapeIntervalSec,
-      resourceSummary: dashboard.resourceSummary,
-    };
-
-    cache = { expires: Date.now() + CACHE_TTL_MS, payload };
-    return payload;
+    return completeSnapshot(parsePrometheusLines(text), base);
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : "Erro ao contactar Metrics API";
     return {

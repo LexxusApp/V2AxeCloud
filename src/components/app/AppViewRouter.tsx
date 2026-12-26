@@ -29,6 +29,7 @@ const Frequencia = lazy(() => import("../../views/Frequencia"));
 const ChatInbox = lazy(() => import("../../views/ChatInbox"));
 const Support = lazy(() => import("../../views/Support"));
 const AdvancedManagement = lazy(() => import("../../views/AdvancedManagement"));
+const CarePage = lazy(() => import('../../../design-systems/menu-local-20261029/CarePage'));
 import type { AdvancedSection } from "../../views/AdvancedManagement";
 
 export type AppTenantData = {
@@ -167,6 +168,9 @@ export default function AppViewRouter({
     }
   }
 
+  if (tenantData?.tenant_id==='fad75b91-d2eb-4805-b5a3-c19e8a073bed' && ['care','consulentes','atendimento-agenda'].includes(activeTab)) {
+    return <CarePage tenantId={tenantData.tenant_id} initialTab={activeTab}/>;
+  }
   if (
     [
       "reports",
@@ -352,9 +356,13 @@ export default function AppViewRouter({
     case "radar":
       return <Radar />;
     case "suporte":
-      return <Support userId={session.user.id} onNavigate={navigateToTab} requester={{
-        name: tenantData?.zelador, house: tenantData?.nome_terreiro || tenantData?.nome,
-      }} />;
+      return (
+        <Support
+          user={session.user}
+          tenantData={tenantData}
+          setActiveTab={navigateToTab}
+        />
+      );
     case "library":
       return (
         <Library

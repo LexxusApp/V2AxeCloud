@@ -11,7 +11,7 @@
     ["Planos", "/#plano"],
   ];
   const active = (href) => href !== "/" && !href.startsWith("/#") && path.startsWith(href);
-  const contactUrl = "https://wa.me/5511920033501?text=Ol%C3%A1%2C%20quero%20conhecer%20melhor%20o%20Ax%C3%A9Cloud.";
+  const contactUrl = "/?contato=1";
   const menuLinks = links.map(([label, href]) =>
     `<a href="${href}"${active(href) ? ' class="is-active" aria-current="page"' : ""}>${label}</a>`
   ).join("");
@@ -94,7 +94,7 @@
     if (!link) return;
     if (link.matches('[href="/register"], [href*="/register"]')) window.axeTrack("cta_trial_click", { label: link.textContent.trim() });
     else if (link.matches('[href="/entrar"], [href*="/entrar"]')) window.axeTrack("login_click", { label: link.textContent.trim() });
-    else if (link.matches('[href*="wa.me/5511920033501"]')) window.axeTrack("commercial_whatsapp_click", { label: link.textContent.trim() });
+    else if (link.matches('[href*="contato=1"]')) window.axeTrack("commercial_contact_click", { label: link.textContent.trim() });
     else if (link.matches('[href^="/terreiros"]')) window.axeTrack("directory_click", { destination: link.getAttribute("href") });
   });
   try {

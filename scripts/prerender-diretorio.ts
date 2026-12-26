@@ -269,10 +269,10 @@ function writeDirectorySnapshots(cityMap: Map<string, SnapshotRow[]>) {
 
   fs.writeFileSync(
     path.join(OUT_DIR, 'diretorio-cidades.json'),
-    JSON.stringify({ cidades: cidades.map(({ bairros: _bairros, ...cidade }) => cidade) }),
+    JSON.stringify({ officialOnly: true, cidades: cidades.map(({ bairros: _bairros, ...cidade }) => cidade) }),
     'utf8',
   );
-  fs.writeFileSync(path.join(OUT_DIR, 'diretorio-snapshot.json'), JSON.stringify({ cidades }), 'utf8');
+  fs.writeFileSync(path.join(OUT_DIR, 'diretorio-snapshot.json'), JSON.stringify({ officialOnly: true, cidades }), 'utf8');
   return cidades;
 }
 
@@ -280,6 +280,9 @@ function writeDirectoryRootPage(
   template: string,
   cidades: ReturnType<typeof writeDirectorySnapshots>,
 ) {
+  // A standalone directory refresh must preserve the deployed cinematic directory interface.
+  const currentDirectoryPage = path.join(OUT_DIR, 'terreiros', 'index.html');
+  if (fs.existsSync(currentDirectoryPage) && fs.readFileSync(currentDirectoryPage, 'utf8').includes('axecloud-marketing-build')) return;
   const summary = cidades.map(({ bairros: _bairros, ...cidade }) => cidade);
   const totalTerreiros = summary.reduce((sum, cidade) => sum + cidade.totalTerreiros, 0);
   const totalBairros = summary.reduce((sum, cidade) => sum + cidade.totalBairros, 0);
@@ -477,7 +480,8 @@ function writePrerenderPage(template: string, page: ReturnType<typeof buildTerre
     );
 
   fs.mkdirSync(outDir, { recursive: true });
-  fs.writeFileSync(path.join(outDir, "index.html"), html, "utf8");
+  const publishedHtml = page.path.startsWith("/terreiros/") ? html.replace(/(<meta\s+name="robots"\s+content=")[^"]*/i, '$1noindex, follow') : html;
+  fs.writeFileSync(path.join(outDir, "index.html"), publishedHtml, "utf8");
 }
 
 function escapeXml(value: string): string {
@@ -524,19 +528,7 @@ function writeSitemaps(rows: SnapshotRow[], cityMap: Map<string, SnapshotRow[]>)
     minCityProfiles: SEO_PRIORITY_CITY_MIN_PROFILES,
   });
 
-  const cityRoutes = [...cityMap.values()].flatMap((items) => {
-    const first = items[0];
-    if (!first?.estado || !first.cidadeSlug) return [];
-    if (!isDiretorioSeoPriorityCity(items, prioritySlugs)) return [];
-    return [{
-      path: `/terreiros/${first.estado.toLowerCase()}/${first.cidadeSlug}`,
-      changeFrequency: "weekly" as const,
-      priority: 0.85,
-      lastModified: latestSitemapDate(
-        ...items.flatMap((item) => [item.updatedAt, item.createdAt]),
-      ),
-    }];
-  });
+  const cityRoutes = []; // Geographic directory pages are deliberately not indexed.
 
   const profileRoutes = rows.flatMap((row) => {
     if (!row.slug || !prioritySlugs.has(row.slug) || !isDiretorioListingIndexable(row)) return [];
@@ -604,13 +596,15 @@ async function main() {
     process.exit(0);
   }
 
-  const template = fs.readFileSync(indexPath, "utf8");
+  const primaryTemplate = fs.readFileSync(indexPath, "utf8");
+  const template = primaryTemplate.includes('SEO_HEAD_INJECT') ? primaryTemplate : fs.readFileSync(path.join(OUT_DIR, '__react_shell.html'), 'utf8');
+  if (!template.includes('SEO_HEAD_INJECT') || !template.includes('SEO_BODY_INJECT')) throw new Error('Template React do diretório indisponível.');
   let rows: SnapshotRow[];
   if (SUPABASE_URL && SUPABASE_SERVICE_KEY) {
     const sb = createClient(SUPABASE_URL, SUPABASE_SERVICE_KEY, {
       auth: { autoRefreshToken: false, persistSession: false },
     });
-    const data = await fetchAllTerreirosRows(sb, TABLE, "nome, endereco, telefone, foto_url, owner_photo_url, link_maps, instagram_url, descricao_publica, gira_horarios, cidade, estado, slug, cidade_slug, bairro, bairro_slug, tipo, latitude, longitude, coordinate_source, claimed_by_tenant_id, verified_at, created_at, updated_at", (query, { from, to }) =>
+    const data = await fetchAllTerreirosRows(sb, TABLE, "nome, endereco, telefone, foto_url, owner_photo_url, link_maps, instagram_url, descricao_publica, gira_horarios, cidade, estado, slug, cidade_slug, bairro, bairro_slug, tipo, latitude, longitude, coordinate_source, claimed_by_tenant_id, publicacao_status, verified_at, created_at, updated_at", (query, { from, to }) =>
       query.order("cidade", { ascending: true }).order("nome", { ascending: true }).range(from, to),
     );
     rows = (data || [])

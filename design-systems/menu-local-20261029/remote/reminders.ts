@@ -39,10 +39,9 @@ export function sendCantinaReminder(memberId:string){return tracked('Enviando co
 export function sendMemberAccess(memberId:string){return tracked('Enviando dados de acesso',async operation=>{
   await Promise.all(['members','account'].map(ensureResource));
   const member=(readValue<any[]>('members')||[]).find(row=>row.id===memberId);
-  if(!member||String(member.cpf||'').replace(/\D/g,'').length!==11)throw new Error('Cadastre um CPF válido para enviar as instruções de acesso deste membro.');
+  if(!member)throw new Error('Membro não encontrado.');
   await send(memberId,'dados_acesso',{
     email_filho: member.email || '',
-    codigo_cpf: String(member.cpf || '').replace(/\D/g, ''),
     filho_login_id: member.registration || member.matricula || '',
   },operation);
 });}

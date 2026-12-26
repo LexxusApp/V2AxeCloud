@@ -1,0 +1,2 @@
+import React from 'react';import {createRoot} from 'react-dom/client';import StudyVideoPage from '../../../design-systems/shared/StudyVideoPage';import './base.css';
+createRoot(document.getElementById('root')!).render(<StudyVideoPage tenantId="fad75b91-d2eb-4805-b5a3-c19e8a073bed"/>);

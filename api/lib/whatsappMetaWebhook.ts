@@ -148,64 +148,95 @@ export async function applyMetaCloudStatusUpdates(
     );
 
     if (mapped === "failed") {
-      const { data: row } = await sb
-        .from("whatsapp_logs")
-        .select("id, tenant_id, filho_id, tipo, telefone, mensagem")
-        .eq("external_id", event.id)
-        .maybeSingle();
-      if (row) {
+      let logRow = (
+        await sb
+          .from("whatsapp_logs")
+          .select("id, tenant_id, filho_id, tipo, telefone, mensagem")
+          .eq("external_id", event.id)
+          .maybeSingle()
+      ).data;
+
+      // Se a mensagem foi originada via admin/deliveries e não tem espelho em whatsapp_logs
+      let deliveryPhone = "";
+      let deliveryTenantId: string | null = null;
+      let deliveryTipo = "";
+      let deliveryMessage = "";
+      let deliveryName: string | null = null;
+
+      if (logRow) {
         if (errText) {
-          const prev = String(row.mensagem || "").trim();
+          const prev = String(logRow.mensagem || "").trim();
           const marker = `[meta:falha ${errText}]`;
           if (!prev.includes(marker)) {
             patch.mensagem = prev ? `${prev}\n\n${marker}` : marker;
           }
         }
+      } else {
+        const { data: delivery } = await sb
+          .from("whatsapp_deliveries")
+          .select("id, tenant_id, recipient_phone, recipient_name, template_name, source, request_payload")
+          .eq("external_id", event.id)
+          .maybeSingle();
 
-        const tipoRow = String(row.tipo || "").toLowerCase();
-        const isInternalMetaNotice =
-          tipoRow === "sms_contingencia" ||
-          tipoRow === "falha_entrega_membro_zelador" ||
-          tipoRow === "resumo_disparo_gira";
-
-        // Contingência definitiva via SMS (Comtele) quando a Meta falha a entrega no WhatsApp
-        // APENAS para mensagens de membros com templates homologados (gira, acesso, mensalidade, mural).
-        // NUNCA envia SMS para comunicados de admin, avisos internos ou tipos não homologados.
-        const isSmsEligible =
-          !isInternalMetaNotice &&
-          (tipoRow.includes("gira") ||
-           tipoRow.includes("evento") ||
-           tipoRow.includes("dados_acesso") ||
-           tipoRow.includes("acesso") ||
-           tipoRow.includes("cadastro") ||
-           tipoRow.includes("mensalidade") ||
-           tipoRow.includes("cobranca") ||
-           tipoRow.includes("financeiro") ||
-           tipoRow.includes("mural") ||
-           tipoRow.includes("transmissao"));
-
-        if (isSmsEligible && row.telefone) {
-          try {
-            const { triggerSmsFallbackForFailedDelivery } = await import("./comteleSms.js");
-            void triggerSmsFallbackForFailedDelivery(sb, {
-              logId: String(row.id),
-              phone: row.telefone,
-              tipo: row.tipo || "notificacao",
-              mensagemOriginal: row.mensagem,
-              metaError: errText,
-              tenantId: row.tenant_id ? String(row.tenant_id) : null,
-              filhoId: row.filho_id ? String(row.filho_id) : null,
-            }).catch((smsErr: unknown) => {
-              console.warn("[WHATSAPP] falha no fallback SMS Comtele:", smsErr);
-            });
-          } catch {
-            /* ignore */
-          }
+        if (delivery) {
+          deliveryPhone = String(delivery.recipient_phone || "");
+          deliveryTenantId = delivery.tenant_id ? String(delivery.tenant_id) : null;
+          deliveryTipo = String(delivery.template_name || delivery.source || "aviso_gira");
+          deliveryName = delivery.recipient_name ? String(delivery.recipient_name) : null;
+          const req = (delivery.request_payload || {}) as Record<string, unknown>;
+          deliveryMessage = typeof req.text === "string" ? req.text : String(delivery.template_name || "");
         }
-
-        // NUNCA disparar alertas individuais em texto livre/meta_text para o zelador ao falhar entrega de médium.
-        // O médium com falha já recebe contingência homologada via SMS Comtele (isSmsEligible acima).
       }
+
+      const phoneToUse = logRow?.telefone || deliveryPhone;
+      const tipoRow = String(logRow?.tipo || deliveryTipo || "").toLowerCase();
+      const tenantIdToUse = logRow?.tenant_id ? String(logRow.tenant_id) : deliveryTenantId;
+      const filhoIdToUse = logRow?.filho_id ? String(logRow.filho_id) : null;
+      const originalMessageToUse = logRow?.mensagem || deliveryMessage;
+
+      const isInternalMetaNotice =
+        tipoRow === "sms_contingencia" ||
+        tipoRow === "falha_entrega_membro_zelador" ||
+        tipoRow === "resumo_disparo_gira";
+
+      // Contingência definitiva via SMS (Comtele) quando a Meta falha a entrega no WhatsApp
+      // APENAS para mensagens de membros com templates homologados (gira, acesso, mensalidade, mural).
+      // NUNCA envia SMS para comunicados de admin, avisos internos ou tipos não homologados.
+      const isSmsEligible =
+        !isInternalMetaNotice &&
+        (tipoRow.includes("gira") ||
+         tipoRow.includes("evento") ||
+         tipoRow.includes("dados_acesso") ||
+         tipoRow.includes("acesso") ||
+         tipoRow.includes("cadastro") ||
+         tipoRow.includes("mensalidade") ||
+         tipoRow.includes("cobranca") ||
+         tipoRow.includes("financeiro") ||
+         tipoRow.includes("mural") ||
+         tipoRow.includes("transmissao"));
+
+      if (isSmsEligible && phoneToUse && filhoIdToUse && tenantIdToUse) {
+        try {
+          const { triggerSmsFallbackForFailedDelivery } = await import("./comteleSms.js");
+          void triggerSmsFallbackForFailedDelivery(sb, {
+            logId: logRow?.id ? String(logRow.id) : undefined,
+            phone: phoneToUse,
+            tipo: logRow?.tipo || deliveryTipo || "aviso_gira",
+            mensagemOriginal: originalMessageToUse,
+            metaError: errText,
+            tenantId: tenantIdToUse,
+            filhoId: filhoIdToUse,
+            nomeMembro: deliveryName,
+          }).catch((smsErr: unknown) => {
+            console.warn("[WHATSAPP] falha no fallback SMS Comtele:", smsErr);
+          });
+        } catch {
+          /* ignore */
+        }
+      }
+
+      // NUNCA disparar alertas individuais em texto livre/meta_text para o zelador ao falhar entrega de médium.
+      // O médium com falha já recebe contingência homologada via SMS Comtele (isSmsEligible acima).
     }
 
     const { error } = await sb.from("whatsapp_logs").update(patch).eq("external_id", event.id);
@@ -217,6 +248,8 @@ export async function applyMetaCloudStatusUpdates(
         console.error(`[WHATSAPP] Meta status failed wamid=${event.id.slice(0, 24)}… ${errText || "(sem detalhe)"}`);
       }
     }
+
+    if(mapped==='failed'){try{const {retryFailedReceiptWhatsApp}=await import('./receiptWhatsApp.js');await retryFailedReceiptWhatsApp(sb,event.id);}catch{console.error('[receipt-whatsapp] atualização da entrega pendente');}}
 
     // Também atualiza mensagens outbound da caixa do admin (mesmo wamid).
     try {
@@ -253,7 +286,9 @@ export async function processMetaCloudWebhook(
       const { handleQueroConhecerInbound, handleAutoProvisionInbound } = await import(
         "./whatsappQueroConhecerHandler.js"
       );
+      const {handleReceiptWhatsAppInbound}=await import('./receiptWhatsApp.js');
       for (const msg of inboundList) {
+        if((await handleReceiptWhatsAppInbound(sb,msg)).handled)continue;
         let isHandled = false;
         try {
           const res = await handleGiraAttendanceInbound(sb, msg);
@@ -280,7 +315,8 @@ export async function processMetaCloudWebhook(
           console.warn("[AUTO PROVISION] falha ao auto-provisionar conta:", provErr);
         }
 
-        // Se não for presença em gira, nem resgate e nem início de interesse, encaminha à IA de prospecção
+        // DESATIVADO: Encaminhamento para IA de prospecção desligado.
+        /*
         if (!isHandled) {
           try {
             const fwdHeaders: Record<string, string> = {
@@ -301,9 +337,10 @@ export async function processMetaCloudWebhook(
               console.warn("[PROSPECTING] falha ao encaminhar inbound para prospect worker:", fwdErr)
             );
           } catch {
-            /* ignore network errors */
+            // ignore network errors
           }
         }
+        */
       }
     }
   } catch (err) {

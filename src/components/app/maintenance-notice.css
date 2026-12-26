@@ -1,0 +1,15 @@
+.ac-maintenance-strip{position:sticky;top:var(--maintenance-header-height,0px);z-index:19;flex:none;max-height:42dvh;overflow:auto;isolation:isolate}
+.ac-maintenance-strip ~ .pilot-update{top:var(--maintenance-notice-stack-top,80px)}
+.ac-maintenance-banner{box-sizing:border-box;display:flex;align-items:flex-start;gap:14px;width:100%;padding:17px 28px;border-bottom:1px solid #e8cb7e;background:#fff7df;color:#634312;font-family:Inter,sans-serif;letter-spacing:-.011em;text-align:left}
+.ac-maintenance-banner .ac-maintenance-icon{display:grid;place-items:center;flex:none;width:35px;height:35px;margin-top:2px;border:1px solid #e9cb82;border-radius:10px;background:#fff0c3;color:#8c5d0b}
+.ac-maintenance-banner .ac-maintenance-copy{min-width:0;flex:1}
+.ac-maintenance-banner .ac-maintenance-heading{display:flex;align-items:center;gap:9px;min-width:0;font-size:14px;line-height:1.5}
+.ac-maintenance-banner .ac-maintenance-heading strong{font-weight:650;overflow-wrap:anywhere}
+.ac-maintenance-banner .ac-maintenance-dot{position:relative;display:block;flex:none;width:7px;height:7px;background:#b87910;border-radius:50%}
+.ac-maintenance-dot:after{content:'';position:absolute;inset:-4px;border:1px solid #b87910;border-radius:50%;animation:ac-maintenance-pulse 1.5s ease-out 3}
+.ac-maintenance-banner .ac-maintenance-window{display:flex;align-items:flex-start;gap:6px;margin:4px 0 0;padding:0;font-size:12px;font-weight:550;line-height:1.7;color:#805619;max-width:none}
+.ac-maintenance-window svg{flex:none;margin-top:3px}
+.ac-maintenance-banner .ac-maintenance-message{display:block;margin:5px 0 0;padding:0;font-size:13px;font-weight:400;line-height:1.7;color:#745526;white-space:pre-wrap;overflow-wrap:anywhere;max-width:none}
+@keyframes ac-maintenance-pulse{from{transform:scale(.7);opacity:.6}to{transform:scale(1.8);opacity:0}}
+@media(max-width:600px){.ac-maintenance-banner{padding:14px 17px;gap:11px}.ac-maintenance-banner .ac-maintenance-icon{width:31px;height:32px;border-radius:9px}.ac-maintenance-banner .ac-maintenance-heading{font-size:13px}.ac-maintenance-banner .ac-maintenance-window{font-size:11px}.ac-maintenance-banner .ac-maintenance-message{font-size:12px}}
+@media(prefers-reduced-motion:reduce){.ac-maintenance-dot:after{animation:none}}

@@ -1,3 +1,4 @@
+import MemberSelfRegistrationInvite from '../components/MemberSelfRegistrationInvite';
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { Info, Plus, Mail, Search, Trash2, Phone, Loader2, Lock, X, MessageCircle, MoreVertical, Send, UserCheck, Clock3, Users, Cake, AlertCircle, CalendarDays, ArrowUpRight, Pencil, ListFilter } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -12,7 +13,6 @@ import { AppPageShell, AppPanelLoading } from '../components/app/AppTopNav';
 import {
   AppDemoPanelHeader,
   AppDemoTableShell,
-  AppPrimaryButton,
   appInputClass,
   childStatusClass,
 } from '../components/ui/appDemoUi';
@@ -22,12 +22,8 @@ import ChildrenCurrentExperience from '../components/children/ChildrenCurrentExp
 import BodyPortal from '../components/BodyPortal';
 import { confirmAction } from '../lib/confirmAction';
 import { reportFeatureFailureClient } from '../lib/telemetryClient';
-import { formatTelefoneBr, maskTelefoneInput, isValidTelefoneBr } from '../lib/formatTelefone';
-
-const paperLabelClass =
-  'mb-1.5 block text-[11px] font-extrabold uppercase tracking-[0.08em] text-[#6F675C]';
-const paperInputClass =
-  'min-h-11 w-full rounded-xl border border-[#D8D2C4] bg-white px-3 py-2.5 text-sm text-[#171A16] placeholder:text-[#9B9184] transition-colors focus:border-[#526A55] focus:outline-none focus:ring-2 focus:ring-[#526A55]/15';
+import { formatMemberPhone as formatTelefoneBr } from '../../lib/memberPhone';
+import MemberPasswordForm from '../components/MemberPasswordForm';
 
 export interface Child {
   id: string;
@@ -60,20 +56,6 @@ interface ChildrenProps {
   setSelectedChildId: (id: string | null) => void;
 }
 
-type ChildForm = {
-  nome: string;
-  orixa_frente: string;
-  cargo: string;
-  cpf: string;
-  data_nascimento: string;
-  data_entrada: string;
-  status: Child['status'];
-  foto_url: string;
-  whatsapp_phone: string;
-  email?: string;
-};
-
-
 export const CARGO_PRESETS = [
   'Abiã',
   'Iyawó',
@@ -88,27 +70,12 @@ export const CARGO_PRESETS = [
   'Filho de Santo',
 ];
 
-const EMPTY_CHILD_FORM: ChildForm = {
-  nome: '',
-  orixa_frente: '',
-  cargo: '',
-  cpf: '',
-  data_nascimento: '',
-  data_entrada: new Date().toISOString().split('T')[0],
-  status: 'Ativo',
-  foto_url: '',
-  whatsapp_phone: '',
-  email: '',
-};
-
 export default function Children({ setActiveTab, user, tenantData, setSelectedChildId }: ChildrenProps) {
   const tenantId = tenantData?.tenant_id;
   const [searchTerm, setSearchTerm] = useState('');
   const [filterStatus, setFilterStatus] = useState('Todos');
 
-  const [isSubmitting, setIsSubmitting] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
-  const [submitError, setSubmitError] = useState<string | null>(null);
   const [addModalOpen, setAddModalOpen] = useState(false);
   const [resendingWelcome, setResendingWelcome] = useState(false);
   const [openActionsId, setOpenActionsId] = useState<string | null>(null);
@@ -116,18 +83,9 @@ export default function Children({ setActiveTab, user, tenantData, setSelectedCh
 
   const [sortBy, setSortBy] = useState<'nome' | 'entrada' | 'aniversario'>('nome');
   const [previewChildId, setPreviewChildId] = useState<string | null>(null);
-  const [isCustomCargo, setIsCustomCargo] = useState(false);
 
-  // Form state
-  const [formData, setFormData] = useState({ ...EMPTY_CHILD_FORM, data_entrada: new Date().toISOString().split('T')[0] });
-
-  const closeAddModal = useCallback(() => {
-    setAddModalOpen(false);
-    setSubmitError(null);
-  }, []);
 
   const openAddModal = useCallback(() => {
-    setSubmitError(null);
     setAddModalOpen(true);
   }, []);
 
@@ -191,76 +149,11 @@ export default function Children({ setActiveTab, user, tenantData, setSelectedCh
     };
   }, [openActionsId]);
 
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    setIsSubmitting(true);
-    setSubmitError(null);
-    try {
-      if (!user) {
-        throw new Error("Usuário não autenticado");
-      }
-
-      const cleanPhone = String(formData.whatsapp_phone || '').replace(/\D/g, '');
-      if (!cleanPhone) {
-        throw new Error("Informe o telefone com WhatsApp do médium.");
-      }
-      if (!isValidTelefoneBr(cleanPhone)) {
-        throw new Error("Informe um WhatsApp válido com DDD (ex.: 11 98765-4321).");
-      }
-
-      const response = await authFetch('/api/children', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          userId: user.id,
-          tenantId: tenantId,
-          childData: {
-            ...formData,
-            whatsapp_phone: cleanPhone,
-          }
-        })
-      });
-
-      const result = await response.json();
-
-      if (!response.ok) {
-        throw new Error(result.error || "Erro ao adicionar filho");
-      }
-
-      setFormData({
-        ...EMPTY_CHILD_FORM,
-        data_entrada: new Date().toISOString().split('T')[0],
-      });
-      setAddModalOpen(false);
-      fetchChildren();
-      const nome = String(formData.nome || '').trim() || 'A pessoa';
-      const { showHouseToast } = await import('../lib/houseToast');
-      showHouseToast(`${nome} entrou na corrente`);
-    } catch (error: any) {
-      console.error('[Children] Error adding child:', error);
-      void reportFeatureFailureClient({
-        feature: 'membros',
-        action: 'cadastrar_filho_de_santo',
-        error,
-        metadata: {
-          nome: formData.nome,
-          cargo: formData.cargo,
-          hasPhone: Boolean(formData.whatsapp_phone),
-        },
-      });
-      setSubmitError(error.message || 'Erro ao cadastrar filho de santo.');
-    } finally {
-      setIsSubmitting(false);
-    }
-  }
-
   async function handleResendDadosAcessoWhatsApp() {
     if (!user?.id) return;
     const ok = await confirmAction({
       title: 'Enviar acesso para toda a corrente?',
-      description: 'Cada pessoa com WhatsApp e CPF receberá o Registro da casa e as instruções de entrada. Os envios entram na fila anti-spam e podem levar alguns minutos.',
+      description: 'Cada pessoa com WhatsApp e acesso configurado receberá o Registro da casa e as instruções de entrada. Os envios entram na fila anti-spam e podem levar alguns minutos.',
       confirmLabel: 'Enviar acessos',
       tone: 'primary',
     });
@@ -287,7 +180,7 @@ export default function Children({ setActiveTab, user, tenantData, setSelectedCh
         `${result.sent ?? 0} enviada(s)`,
         result.failed ? `${result.failed} falha(s)` : null,
         result.skippedNoPhone ? `${result.skippedNoPhone} sem WhatsApp` : null,
-        result.skippedNoCpf ? `${result.skippedNoCpf} sem CPF` : null,
+        result.skippedNoCpf ? `${result.skippedNoCpf} sem senha de acesso configurada` : null,
       ].filter(Boolean);
 
       const { showHouseToast } = await import('../lib/houseToast');
@@ -338,7 +231,7 @@ export default function Children({ setActiveTab, user, tenantData, setSelectedCh
         throw new Error(result.error || 'Não foi possível enviar o acesso.');
       }
       const { showHouseToast } = await import('../lib/houseToast');
-      showHouseToast(`Acesso enviado · ${childName} entra com WhatsApp, E-mail ou Registro + 6 dígitos do CPF`);
+      showHouseToast(`Acesso enviado · ${childName} entra com WhatsApp, E-mail ou Registro e a senha de acesso`);
     } catch (error) {
       console.error('[Children] send credentials WA:', error);
       const { showHouseToast } = await import('../lib/houseToast');
@@ -456,7 +349,7 @@ export default function Children({ setActiveTab, user, tenantData, setSelectedCh
         ) : (
           <Plus className="h-3.5 w-3.5 shrink-0" aria-hidden />
         )}
-        Cadastrar filho
+        Convidar membro
       </button>
       {isLimitReached ? (
         <p className="text-[10px] leading-snug text-[#94A3B8]">
@@ -619,7 +512,7 @@ export default function Children({ setActiveTab, user, tenantData, setSelectedCh
         </button>
         </div>
         <p className="mt-2 text-[11px] font-semibold leading-snug text-[#8E9AAA]">
-          Cada pessoa entra com Registro da casa + 6 dígitos do CPF.
+          Cada pessoa entra com o Registro da casa e a senha definida pela zeladoria.
         </p>
       </section>
 
@@ -810,8 +703,8 @@ export default function Children({ setActiveTab, user, tenantData, setSelectedCh
           <div className="flex items-start gap-2 rounded-xl border border-[#1E242B] bg-[#12161A] p-3.5 text-[11px] text-[#94A3B8]">
             <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" aria-hidden />
             <span>
-              Cada pessoa entra com o <strong className="font-bold text-[#CBD5E1]">Registro da casa + 6 dígitos do CPF</strong>.
-              Use Enviar acesso no card ou no menu. O botão verde reenvia em massa para quem tem WhatsApp e CPF.
+              Cada pessoa entra com o <strong className="font-bold text-[#CBD5E1]">Registro da casa e senha de acesso</strong>.
+              Use Enviar acesso no card ou no menu. O botão verde reenvia em massa para quem tem WhatsApp e acesso configurado.
             </span>
           </div>
         </div>
@@ -916,6 +809,10 @@ export default function Children({ setActiveTab, user, tenantData, setSelectedCh
                   </div>
                   <p className="mt-1 text-xs font-semibold text-[#59655E]">{previewChild.data_nascimento ? new Intl.DateTimeFormat('pt-BR').format(new Date(`${previewChild.data_nascimento.slice(0, 10)}T12:00:00`)) : 'Data não informada'}</p>
                 </div>
+                <details className="rounded-xl border border-[#E6DFD3] bg-white p-4">
+                  <summary className="cursor-pointer font-semibold">Senha e acesso</summary>
+                  <MemberPasswordForm key={previewChild.id} memberId={previewChild.id} tenantId={tenantId} login={previewChild.email || previewChild.whatsapp_phone || previewChild.id} />
+                </details>
               </div>
 
               <div className="shrink-0 space-y-2 border-t border-[#E6DFD3] bg-white p-4">
@@ -942,7 +839,7 @@ export default function Children({ setActiveTab, user, tenantData, setSelectedCh
                     {sendingCredentialsId === previewChild.id ? 'Enviando acesso…' : 'Enviar acesso via WhatsApp'}
                   </span>
                   <span className="text-[10px] font-semibold text-[#59655E]">
-                    WhatsApp, E-mail ou Registro + 6 dígitos do CPF
+                    WhatsApp, E-mail ou Registro e senha de acesso
                   </span>
                 </button>
               </div>
@@ -952,258 +849,7 @@ export default function Children({ setActiveTab, user, tenantData, setSelectedCh
       </AnimatePresence>
       </BodyPortal>
 
-      <BodyPortal>
-      <AnimatePresence>
-        {addModalOpen ? (
-          <div className="fixed inset-0 z-[100] flex items-center justify-center overflow-y-auto overscroll-y-contain p-4">
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={MODAL_TW}
-              onClick={closeAddModal}
-              className="fixed inset-0 bg-black/70 backdrop-blur-sm"
-              aria-hidden
-            />
-            <motion.div
-              initial={{ opacity: 0, x: 48 }}
-              animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0, x: 32 }}
-              transition={MODAL_TW}
-              role="dialog"
-              aria-modal="true"
-              aria-labelledby="add-child-title"
-              onClick={(e) => e.stopPropagation()}
-              className="relative z-[101] my-auto flex w-full max-h-[88dvh] max-w-3xl flex-col overflow-hidden rounded-lg border border-[#DED8CB] bg-[#F9F6EE] text-[#171A16] shadow-2xl"
-            >
-              <div className="flex shrink-0 items-center justify-between gap-3 border-b border-[#DED8CB] px-5 py-4 sm:px-6">
-                <div className="flex min-w-0 items-center gap-3">
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[#F1E8D2]">
-                    <Plus className="h-5 w-5 text-[#8F7724]" aria-hidden />
-                  </div>
-                  <div className="min-w-0">
-                    <h3 id="add-child-title" className="font-display text-base font-black text-[#171A16] sm:text-lg">
-                      Adicionar filho de santo
-                    </h3>
-                    <p className="text-[9px] font-black uppercase tracking-[.22em] text-[#8F7724]">
-                      Cadastro litúrgico
-                    </p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={closeAddModal}
-                  className="shrink-0 rounded-full border border-[#DCD6CA] bg-white/70 p-2 text-[#171A16] transition-colors hover:bg-white"
-                  aria-label="Fechar"
-                >
-                  <X className="h-5 w-5" />
-                </button>
-              </div>
-
-              <form
-                onSubmit={handleSubmit}
-                className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain p-5 sm:p-6"
-              >
-                {submitError ? (
-                  <p className="mb-4 rounded-lg border border-[#B04A32]/30 bg-[#B04A32]/10 px-3 py-2 text-xs text-[#B04A32]">
-                    {submitError}
-                  </p>
-                ) : null}
-
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-x-4 sm:gap-y-3">
-                  <div>
-                    <label className={paperLabelClass}>CPF completo</label>
-                    <input
-                      required
-                      className={paperInputClass}
-                      inputMode="numeric"
-                      maxLength={11}
-                      minLength={6}
-                      pattern="\d{6}|\d{11}"
-                      title="Informe o CPF completo (11 dígitos) ou, no mínimo, os 6 primeiros"
-                      value={formData.cpf}
-                      onChange={(e) => setFormData({ ...formData, cpf: e.target.value.replace(/\D/g, '').slice(0, 11) })}
-                      placeholder="Ex.: 12345678900"
-                    />
-                    <p className="mt-1 text-[10px] text-[#8A8070]">
-                      Preferível os 11 dígitos (libera comprovante automático). Os 6 primeiros são a senha de login do membro.
-                    </p>
-                  </div>
-                  <div>
-                    <label className={paperLabelClass}>Nome</label>
-                    <input
-                      required
-                      className={paperInputClass}
-                      value={formData.nome}
-                      onChange={(e) => setFormData({ ...formData, nome: e.target.value })}
-                      placeholder="Ex: Mariana de Iansã"
-                    />
-                  </div>
-                  <div>
-                    <div className="flex items-center justify-between mb-1">
-                      <label className={paperLabelClass}>Cargo</label>
-                      <button
-                        type="button"
-                        onClick={() => setIsCustomCargo((prev) => !prev)}
-                        className="inline-flex items-center gap-1 text-[11px] font-bold text-[#8F7724] hover:text-[#17251D] transition-colors cursor-pointer"
-                      >
-                        {isCustomCargo ? (
-                          <>
-                            <ListFilter className="h-3 w-3" />
-                            <span>Escolher da lista</span>
-                          </>
-                        ) : (
-                          <>
-                            <Pencil className="h-3 w-3" />
-                            <span>Digitar outro cargo</span>
-                          </>
-                        )}
-                      </button>
-                    </div>
-                    {isCustomCargo ? (
-                      <div className="relative">
-                        <input
-                          required
-                          type="text"
-                          className={paperInputClass}
-                          list="cargos-sugestoes"
-                          value={formData.cargo}
-                          onChange={(e) => setFormData({ ...formData, cargo: e.target.value })}
-                          placeholder="Digite o cargo (ex: Cambono, Pai Pequeno, Tata...)"
-                          autoFocus
-                        />
-                        <datalist id="cargos-sugestoes">
-                          {CARGO_PRESETS.map((c) => (
-                            <option key={c} value={c} />
-                          ))}
-                        </datalist>
-                      </div>
-                    ) : (
-                      <select
-                        required
-                        className={paperInputClass}
-                        value={CARGO_PRESETS.includes(formData.cargo) ? formData.cargo : (formData.cargo ? '__custom__' : '')}
-                        onChange={(e) => {
-                          if (e.target.value === '__custom__') {
-                            setIsCustomCargo(true);
-                            setFormData({ ...formData, cargo: '' });
-                          } else {
-                            setFormData({ ...formData, cargo: e.target.value });
-                          }
-                        }}
-                      >
-                        <option value="">Selecione...</option>
-                        {CARGO_PRESETS.map((c) => (
-                          <option key={c} value={c}>
-                            {c}
-                          </option>
-                        ))}
-                        <option value="__custom__">✏️ Outro (digitar cargo diferente...)</option>
-                      </select>
-                    )}
-                  </div>
-                  <div>
-                    <label className={paperLabelClass}>Orixá de frente</label>
-                    <input
-                      required
-                      className={paperInputClass}
-                      value={formData.orixa_frente}
-                      onChange={(e) => setFormData({ ...formData, orixa_frente: e.target.value })}
-                      placeholder="Ex: Oxum"
-                    />
-                  </div>
-                  <div>
-                    <label className={paperLabelClass}>Status</label>
-                    <select
-                      className={paperInputClass}
-                      value={formData.status}
-                      onChange={(e) => setFormData({ ...formData, status: e.target.value as Child['status'] })}
-                    >
-                      <option value="Ativo">Ativo</option>
-                      <option value="Pendente">Pendente</option>
-                      <option value="Inativo">Inativo</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className={paperLabelClass}>WhatsApp</label>
-                    <div className="relative">
-                      <Phone className="absolute left-3 top-2.5 h-3.5 w-3.5 text-[#6F675C]" />
-                      <input
-                        required
-                        type="tel"
-                        inputMode="numeric"
-                        maxLength={15}
-                        className={cn(paperInputClass, 'pl-9')}
-                        value={formData.whatsapp_phone}
-                        onChange={(e) => setFormData({ ...formData, whatsapp_phone: maskTelefoneInput(e.target.value) })}
-                        placeholder="(11) 99999-9999"
-                      />
-                    </div>
-                    {formData.whatsapp_phone && !isValidTelefoneBr(formData.whatsapp_phone) ? (
-                      <p className="mt-1 text-[10px] font-medium text-[#B04A32]">
-                        Informe DDD + 9 dígitos (ex: (11) 98765-4321).
-                      </p>
-                    ) : formData.whatsapp_phone && isValidTelefoneBr(formData.whatsapp_phone) ? (
-                      <p className="mt-1 text-[10px] font-bold text-emerald-700">
-                        ✓ WhatsApp com DDD válido
-                      </p>
-                    ) : (
-                      <p className="mt-1 text-[10px] text-[#8A8070]">
-                        DDD + celular para receber cobranças e avisos de gira.
-                      </p>
-                    )}
-                  </div>
-                  <div>
-                    <label className={paperLabelClass}>E-mail (opcional)</label>
-                    <div className="relative">
-                      <Mail className="absolute left-3 top-2.5 h-3.5 w-3.5 text-[#6F675C]" />
-                      <input
-                        type="email"
-                        className={cn(paperInputClass, 'pl-9')}
-                        value={formData.email || ''}
-                        onChange={(e) => setFormData({ ...formData, email: e.target.value.trim().toLowerCase() })}
-                        placeholder="filho@exemplo.com (opcional)"
-                      />
-                    </div>
-                    <p className="mt-1 text-[10px] text-[#8A8070]">
-                      Opcional: preencha caso o médium queira entrar no aplicativo por e-mail.
-                    </p>
-                  </div>
-                  <div>
-                    <label className={paperLabelClass}>Nascimento</label>
-                    <input
-                      required
-                      type="date"
-                      className={paperInputClass}
-                      value={formData.data_nascimento}
-                      onChange={(e) => setFormData({ ...formData, data_nascimento: e.target.value })}
-                    />
-                  </div>
-                  <div>
-                    <label className={paperLabelClass}>Entrada</label>
-                    <input
-                      required
-                      type="date"
-                      className={paperInputClass}
-                      value={formData.data_entrada}
-                      onChange={(e) => setFormData({ ...formData, data_entrada: e.target.value })}
-                    />
-                  </div>
-                </div>
-
-                <AppPrimaryButton
-                  type="submit"
-                  disabled={isSubmitting}
-                  className="mt-5 inline-flex w-full items-center justify-center bg-[#17251D] text-[#FFFAF0] hover:bg-[#20342A] sm:mt-6"
-                >
-                  {isSubmitting ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Salvar filho'}
-                </AppPrimaryButton>
-              </form>
-            </motion.div>
-          </div>
-        ) : null}
-      </AnimatePresence>
-      </BodyPortal>
+      <MemberSelfRegistrationInvite tenantId={tenantId||user?.id||''} open={addModalOpen} onOpenChange={setAddModalOpen} showTrigger={false}/>
       </div>
     </AppPageShell>
   );

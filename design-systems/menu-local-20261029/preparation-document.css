@@ -1,0 +1,506 @@
+@font-face {
+  font-family: InterPreparo;
+  src: url("../../public/assets/axe-login-20261212/inter.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+}
+.prep-document {
+  font:
+    12px/1.5 InterPreparo,
+    Inter,
+    sans-serif;
+  color: #203b30;
+  background: white;
+  padding: 22px;
+  border: 1px solid #dbe3dd;
+  border-radius: 8px;
+  letter-spacing: 0;
+}
+.prep-document * {
+  box-sizing: border-box;
+}
+.axe-prep .prep-document .pd-house,
+.prep-document .pd-house {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+  padding: 0 0 18px;
+  border: 0;
+  border-bottom: 2px solid #204a38;
+  position: static;
+}
+.prep-document .pd-identity {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  min-width: 0;
+}
+.prep-document .pd-identity img {
+  object-fit: contain;
+  flex: none;
+}
+.prep-document h2 {
+  font:
+    700 16px/1.3 InterPreparo,
+    Inter,
+    sans-serif;
+  letter-spacing: -0.025em;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.prep-document .pd-identity p {
+  color: #5c6b62;
+  font-size: 10px;
+  margin: 5px 0 0;
+}
+.prep-document .pd-brand {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+.prep-document .pd-brand b {
+  font-size: 15px;
+  font-weight: 750;
+  letter-spacing: -0.04em;
+  line-height: 1.4;
+}
+.prep-document .pd-brand b span {
+  color: #8b651f;
+}
+.prep-document .pd-brand small {
+  font:
+    400 8px/1.4 InterPreparo,
+    sans-serif;
+  color: #5c6b62;
+}
+.prep-document .pd-title {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin: 22px 0 17px;
+}
+.prep-document h3 {
+  font:
+    700 21px/1.25 InterPreparo,
+    Inter,
+    sans-serif;
+  margin: 0;
+  letter-spacing: -0.03em;
+}
+.prep-document .pd-title p {
+  font-size: 11px;
+  color: #5c6b62;
+  margin: 5px 0 0;
+}
+.prep-document .pd-title > span {
+  font-size: 10px;
+  white-space: nowrap;
+  font-weight: 600;
+}
+.prep-document .pd-info {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: 13px 16px;
+  padding: 15px 0;
+  margin: 0 0 23px;
+  border-top: 1px solid #dbe3dd;
+  border-bottom: 1px solid #dbe3dd;
+}
+.prep-document .pd-wide {
+  grid-column: 1/-1;
+}
+.prep-document dt {
+  font-size: 10px;
+  color: #5c6b62;
+  font-weight: 500;
+}
+.prep-document dd {
+  font-size: 12px;
+  font-weight: 600;
+  margin: 3px 0 0;
+  overflow-wrap: anywhere;
+}
+.prep-document .pd-fill {
+  height: 17px;
+  border-bottom: 1px solid #b7c4ba;
+}
+.prep-document .pd-table {
+  border-collapse: collapse;
+  width: 100%;
+  table-layout: fixed;
+  font-size: 11px;
+  text-align: left;
+}
+.prep-document .pd-table th,
+.prep-document .pd-table td {
+  padding: 10px 6px;
+  border-bottom: 1px solid #dbe3dd;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+.prep-document .pd-table thead th {
+  font-size: 9px;
+  font-weight: 650;
+  color: #203b30;
+  border-top: 1px solid #b9c9bd;
+  border-bottom: 1px solid #b9c9bd;
+  background: #f0f4ef;
+}
+.prep-document .pd-group th {
+  font-size: 10px;
+  font-weight: 650;
+  background: #f7f8f5;
+  color: #28543c;
+  padding: 12px 6px 8px;
+}
+.prep-document .pd-number {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
+}
+.prep-document .pd-check-col {
+  width: 34px;
+}
+.prep-document .pd-qty-col {
+  width: 49px;
+}
+.prep-document .pd-unit-col {
+  width: 47px;
+}
+.prep-document .pd-check {
+  display: block;
+  width: 11px;
+  height: 11px;
+  border: 1px solid #6b7d70;
+  border-radius: 2px;
+  margin-top: 2px;
+}
+.prep-document .pd-close {
+  break-inside: avoid;
+}
+.prep-document .pd-guidance {
+  font-size: 10px;
+  line-height: 1.6;
+  color: #53665a;
+  margin: 17px 0 0;
+}
+.prep-document .pd-signatures {
+  display: grid;
+  grid-template-columns: 2fr 1fr;
+  gap: 25px;
+  margin-top: 32px;
+}
+.prep-document .pd-signatures span {
+  display: block;
+  border-top: 1px solid #8da293;
+}
+.prep-document .pd-signatures p {
+  font-size: 9px;
+  color: #53665a;
+  margin: 5px 0 0;
+}
+.prep-document .pd-issued {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 8px;
+  color: #53665a;
+  margin-top: 25px;
+}
+@media (max-width: 400px) {
+  .axe-prep .prep-document {
+    padding: 15px 12px;
+  }
+  .axe-prep .prep-document .pd-house {
+    gap: 8px;
+  }
+  .axe-prep .prep-document .pd-identity {
+    gap: 7px;
+  }
+  .axe-prep .prep-document h2 {
+    font-size: 13px;
+  }
+  .axe-prep .prep-document .pd-brand b {
+    font-size: 12px;
+  }
+  .axe-prep .prep-document .pd-brand small {
+    font-size: 7px;
+  }
+  .axe-prep .prep-document .pd-identity img {
+    width: 23px;
+    height: 34px;
+  }
+  .axe-prep .prep-document .pd-qty-col {
+    width: 40px;
+  }
+  .axe-prep .prep-document .pd-unit-col {
+    width: 42px;
+  }
+}
+@page preparo {
+  size: A4 portrait;
+  margin: 16mm 15mm 18mm;
+  @top-left {
+    content: "";
+  }
+  @top-center {
+    content: "";
+  }
+  @top-right {
+    content: "";
+  }
+  @bottom-left {
+    content: "AxéCloud · Gestão de Terreiros";
+    font-family: InterPreparo, sans-serif;
+    font-size: 8pt;
+    color: #617167;
+  }
+  @bottom-center {
+    content: "";
+  }
+  @bottom-right {
+    content: "Página " counter(page) " de " counter(pages);
+    font-family: InterPreparo, sans-serif;
+    font-size: 8pt;
+    color: #617167;
+  }
+}
+@media print {
+  .prep-print {
+    page: preparo;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+  .prep-print .prep-document {
+    border: 0;
+    border-radius: 0;
+    padding: 0;
+    font:
+      10pt/1.5 InterPreparo,
+      Inter,
+      sans-serif;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+  .prep-print .prep-document .pd-house {
+    padding-bottom: 6mm;
+  }
+  .prep-print .prep-document .pd-identity {
+    gap: 4mm;
+  }
+  .prep-print .prep-document .pd-identity img {
+    width: 10mm;
+    height: 14mm;
+  }
+  .prep-print .prep-document h2 {
+    font-size: 17pt;
+  }
+  .prep-print .prep-document .pd-identity p {
+    font-size: 9pt;
+  }
+  .prep-print .prep-document .pd-brand b {
+    font-size: 16pt;
+  }
+  .prep-print .prep-document .pd-brand small {
+    font-size: 8pt;
+  }
+  .prep-print .prep-document .pd-title {
+    margin: 8mm 0 6mm;
+  }
+  .prep-print .prep-document h3 {
+    font-size: 23pt;
+  }
+  .prep-print .prep-document .pd-title p {
+    font-size: 10pt;
+  }
+  .prep-print .prep-document .pd-title > span {
+    font-size: 10pt;
+  }
+  .prep-print .prep-document .pd-info {
+    gap: 4mm 8mm;
+    padding: 5mm 0;
+    margin-bottom: 7mm;
+  }
+  .prep-print .prep-document dt {
+    font-size: 8.5pt;
+  }
+  .prep-print .prep-document dd {
+    font-size: 11pt;
+  }
+  .prep-print .prep-document .pd-check-col {
+    width: 13mm;
+  }
+  .prep-print .prep-document .pd-qty-col {
+    width: 22mm;
+  }
+  .prep-print .prep-document .pd-unit-col {
+    width: 22mm;
+  }
+  .prep-print .prep-document .pd-table {
+    font-size: 10pt;
+  }
+  .prep-print .prep-document .pd-table th,
+  .prep-print .prep-document .pd-table td {
+    padding: 3.3mm 2.5mm;
+  }
+  .prep-print .prep-document .pd-table thead th {
+    font-size: 8.5pt;
+  }
+  .prep-print .prep-document .pd-group th {
+    font-size: 9pt;
+  }
+  .prep-print .prep-document .pd-table tr {
+    break-inside: avoid;
+  }
+  .prep-print .prep-document .pd-group {
+    break-after: avoid;
+  }
+  .prep-print .prep-document thead {
+    display: table-header-group;
+  }
+  .prep-print .prep-document .pd-check {
+    width: 3.2mm;
+    height: 3.2mm;
+  }
+  .prep-print .prep-document .pd-guidance {
+    font-size: 9pt;
+    margin-top: 6mm;
+  }
+  .prep-print .prep-document .pd-signatures {
+    margin-top: 14mm;
+    gap: 15mm;
+  }
+  .prep-print .prep-document .pd-signatures p {
+    font-size: 8.5pt;
+  }
+  .prep-print .prep-document .pd-issued {
+    font-size: 8pt;
+    margin-top: 8mm;
+  }
+}
+
+/* Impressão compacta para fichas e pedidos da casa. */
+@media print {
+  .prep-print .prep-document {
+    font-size: 9pt;
+    line-height: 1.35;
+  }
+  .prep-print .prep-document .pd-house {
+    padding-bottom: 3mm;
+  }
+  .prep-print .prep-document .pd-identity {
+    gap: 3mm;
+  }
+  .prep-print .prep-document .pd-identity img {
+    width: 7mm;
+    height: 10mm;
+  }
+  .prep-print .prep-document h2 {
+    font-size: 12pt;
+  }
+  .prep-print .prep-document .pd-brand b {
+    font-size: 11pt;
+  }
+  .prep-print .prep-document .pd-brand small {
+    font-size: 7pt;
+  }
+  .prep-print .prep-document .pd-title {
+    margin: 4mm 0 3mm;
+  }
+  .prep-print .prep-document h3 {
+    font-size: 15pt;
+  }
+  .prep-print .prep-document .pd-title p,
+  .prep-print .prep-document .pd-title > span {
+    font-size: 8pt;
+  }
+  .prep-print .prep-document .pd-info {
+    gap: 2mm 6mm;
+    padding: 3mm 0;
+    margin-bottom: 4mm;
+  }
+  .prep-print .prep-document dt {
+    font-size: 7.5pt;
+  }
+  .prep-print .prep-document dd {
+    font-size: 9pt;
+  }
+  .prep-print .prep-document .pd-table {
+    font-size: 9pt;
+  }
+  .prep-print .prep-document .pd-table th,
+  .prep-print .prep-document .pd-table td {
+    padding: 1.8mm 2mm;
+  }
+  .prep-print .prep-document .pd-table thead th,
+  .prep-print .prep-document .pd-group th {
+    font-size: 8pt;
+  }
+  .prep-print .prep-document .pd-check {
+    width: 2.7mm;
+    height: 2.7mm;
+  }
+  .prep-print .prep-document .pd-guidance {
+    font-size: 8pt;
+    margin-top: 3mm;
+  }
+  .prep-print .prep-document .pd-signatures {
+    margin-top: 9mm;
+  }
+  .prep-print .prep-document .pd-signatures p {
+    font-size: 7.5pt;
+  }
+  .prep-print .prep-document .pd-issued {
+    font-size: 7pt;
+    margin-top: 4mm;
+  }
+}
+
+/* A assinatura agrupa tridente e nome em todas as saídas do documento. */
+.prep-document .pd-brand {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+.prep-document .pd-brand img {
+  display: block;
+  object-fit: contain;
+  flex: none;
+  width: 26px;
+  height: 36px;
+}
+.prep-document .pd-brand > div {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+.prep-document .pd-identity {
+  display: block;
+  text-align: right;
+  max-width: 58%;
+}
+@media (max-width: 400px) {
+  .axe-prep .prep-document .pd-brand {
+    gap: 5px;
+  }
+  .axe-prep .prep-document .pd-brand img {
+    width: 20px;
+    height: 28px;
+  }
+}
+@media print {
+  .prep-print .prep-document .pd-brand {
+    gap: 2.5mm;
+  }
+  .prep-print .prep-document .pd-brand img {
+    width: 7mm;
+    height: 10mm;
+  }
+  .prep-print .prep-document .pd-identity {
+    max-width: 62%;
+  }
+}

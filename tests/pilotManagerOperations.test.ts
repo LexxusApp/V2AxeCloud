@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
 import ts from 'typescript';
+import * as publicStorage from '../api/lib/publicStorageUrl';
+import * as chatSendState from '../design-systems/menu-local-20261029/chatSendState';
 const tenantId='fad75b91-d2eb-4805-b5a3-c19e8a073bed';
 function harness(file:string){
  const writers=new Map<string,Function>(),loaders=new Map<string,Function>(),values=new Map<string,any>(),calls:any[]=[],refreshes:string[]=[];
@@ -13,7 +15,9 @@ function harness(file:string){
  const modules:any={
   './runtime':runtime,'./helpers':helpers,'./session':{previewSession:()=>({tenantId,userId:tenantId}),scoped:(url:string)=>url,request:async(...args:any[])=>{calls.push(['request',...args]);if(responses.has(args[0]))return responses.get(args[0]);throw Error('Unexpected HTTP operation');}},
   '../../../src/lib/supabase':{supabase:{from:(table:string)=>{const query:any={update:(payload:any)=>{calls.push(['update',table,payload]);return query;},insert:(payload:any)=>{calls.push(['insert',table,payload]);return query;},eq:()=>query,select:()=>query,single:async()=>({data:{id:'obligation'}})};return query;},rpc:async(name:string,args:any)=>{calls.push(['rpc',name,args]);const result=rpcResults.get(name);return result instanceof Error?{error:result}:{data:result};}}},
-  './readModels':{},'./initial':{},'./uploads':{},'../../../lib/storeImageReference':{},'./chatHistory':{},'./notices':{},
+  '../chatSendState':chatSendState,'./readModels':{},'./initial':{},'./uploads':{},'../../../lib/storeImageReference':{},'./chatHistory':{},'./notices':{},
+  '../../../api/lib/publicStorageUrl':publicStorage,
+  '../../../src/lib/runtimeConfig':{getRuntimeSupabaseUrl:()=>'https://storage.example.invalid'},
  };
  const source=ts.transpileModule(readFileSync('design-systems/menu-local-20261029/remote/'+file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
  runInNewContext(source,{exports:{},require:(name:string)=>{if(!(name in modules))throw Error('Unexpected dependency '+name);return modules[name];},crypto,File,Date,Map,Set,Error});

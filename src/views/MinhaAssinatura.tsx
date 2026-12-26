@@ -52,7 +52,7 @@ export default function MinhaAssinatura({ session, tenantData, onRefresh }: Minh
   const [cancelSubModalOpen, setCancelSubModalOpen] = useState(false);
   const [deleteAccountModalOpen, setDeleteAccountModalOpen] = useState(false);
   const paymentRef = useRef<HTMLDivElement>(null);
-  const { plans, loading: plansLoading } = usePlansCatalog();
+  const { plans, loading: plansLoading, refresh } = usePlansCatalog({ tenantId: tenantId || "" });
 
   const planKey = canonicalPlanSlug(String(tenantData?.plan || 'premium'));
   const lifetime = isLifetimePlan(String(tenantData?.plan || ''));
@@ -79,6 +79,9 @@ export default function MinhaAssinatura({ session, tenantData, onRefresh }: Minh
     return Math.max(0, Math.min(100, (due.daysRemaining / total) * 100));
   }, [currentCycle, due.daysRemaining]);
 
+  if (!lifetime && !plans.premium?.price_cents) {
+    return <div role="status">{plansLoading ? "Consultando mensalidade…" : <>Preço indisponível. <button type="button" onClick={() => void refresh()}>Tentar novamente</button></>}</div>;
+  }
   const openPayment = (cycle: BillingCycle = selectedCycle) => {
     setSelectedCycle(cycle);
     setPaymentOpen(true);

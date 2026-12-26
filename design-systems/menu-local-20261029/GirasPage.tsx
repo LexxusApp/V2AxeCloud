@@ -5,7 +5,8 @@ import * as Dialog from '@radix-ui/react-dialog';
 import { ArrowRight, ArrowUpRight, CalendarDays, CalendarCheck, Camera, Check, CheckCheck, ChevronLeft, ChevronRight, CircleAlert, ClipboardCheck, Clock3, Flame, MapPin, Megaphone, MessageCircle, PackageCheck, Pencil, Plus, RefreshCw, Search, Send, Settings, ShieldCheck, Ticket, Users, X } from 'lucide-react';
 import type { DemoMember } from './MembersPage';
 import { DEMO_TODAY, formatGiraDate, giraTimestamp, nextGira, type DemoGira, type Response } from './giras';
-import { request } from './remote/session';
+import { request, scoped } from './remote/session';
+import { giraWhatsAppFeedback, type GiraNoticeResult } from '../../src/lib/giraWhatsAppFeedback';
 import './giras.css';
 
 type Props = { giras: DemoGira[]; members: DemoMember[]; createRequest: number; onCreateHandled: () => void; preceitoId: string | null; onChange: (giras: DemoGira[]) => void | Promise<void>; onPreceito: (id: string) => void; onNavigate: (id: string) => void };
@@ -88,9 +89,11 @@ export default function GirasPage({ giras, members, createRequest, onCreateHandl
     if (sendingReminderId) return;
     setSendingReminderId(g.id);
     try {
-      const res = await request('/api/events/' + encodeURIComponent(g.id) + '/notify-whatsapp', 'POST');
+      const res = await request<GiraNoticeResult & { success?: boolean; error?: string }>(
+        scoped('/api/events/' + encodeURIComponent(g.id) + '/notify-whatsapp'), 'POST',
+      );
       if (res && res.success) {
-        setFeedback(res.message || 'Lembrete enviado com sucesso para a corrente.');
+        setFeedback(giraWhatsAppFeedback(res).message);
       } else {
         setFeedback(res?.error || 'Não foi possível enviar o lembrete.');
       }

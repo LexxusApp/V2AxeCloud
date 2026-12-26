@@ -1,3 +1,4 @@
+import {runConfiguredMonthlyReminders} from './monthlyReminderCadence.js';
 import { withoutReceiptReviews } from './receiptReviewReminders.js';
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { differenceInCalendarDays, format, parseISO, startOfDay } from "date-fns";
@@ -17,6 +18,8 @@ import {
 } from "./whatsappSendGuards.js";
 import { normalizeBrWhatsAppMsisdn } from "../../src/lib/whatsappPhone.js";
 import { filterActiveTenantIds, loadActiveTenantScopeIds } from "./activeTenantScope.js";
+import {GIRA_DELIVERY_DUPLICATE} from './giraDeliveryDedup.js';
+import {nightModeState} from '../../lib/nightMode.js';
 
 function envInt(name: string, fallback: number): number {
   const raw = Number(process.env[name]);
@@ -38,7 +41,7 @@ function isMensalidadeNotifEnabled(metadata: unknown): boolean {
     meta.preferences && typeof meta.preferences === "object"
       ? (meta.preferences as Record<string, unknown>)
       : {};
-  return prefs.notifFinanceiro !== false;
+  return prefs.notifFinanceiro !== false && prefs.enviosAtivos !== false;
 }
 
 type WaCfgRow = { tenant_id?: string; templates?: unknown; metadata?: unknown };
@@ -112,8 +115,8 @@ function rowMatchesFilho(row: { filho_id?: string | null; descricao?: string | n
 
 function rowIsUnpaidMensalidade(row: { status?: string | null; descricao?: string | null }): boolean {
   const stRow = String(row.status || "").toLowerCase();
-  if (stRow === "pago" || stRow === "paid") return false;
-  return stRow === "pendente" || stRow === "pending" || String(row.descricao || "").toLowerCase().includes("vencimento");
+  if (stRow) return ["pendente", "pending", "atrasado", "overdue"].includes(stRow);
+  return String(row.descricao || "").toLowerCase().includes("vencimento");
 }
 
 async function whatsappLogExistsToday(
@@ -150,7 +153,7 @@ async function runMensalidadeReminders(
   let errors = 0;
 
   const { y, m0, ymd: todayYmd } = brazilTodayParts();
-  // Política operacional: o único disparo financeiro automático acontece no
+  // O aviso inicial de disponibilidade acontece no
   // dia 1 e apenas informa que a mensalidade do mês está disponível.
   // forceDisponivel serve somente para repetir com segurança o lote do próprio
   // dia 1 caso a primeira execução tenha falhado.
@@ -159,7 +162,7 @@ async function runMensalidadeReminders(
     return { sent: 0, skipped: 0, errors: 0 };
   }
 
-  if (!(await isOfficialChannelReady())) {
+  if (!nightModeState().active && !(await isOfficialChannelReady())) {
     console.warn("[CRON WA] mensalidade: canal oficial offline — nenhum disparo");
     return { sent: 0, skipped: 0, errors: 0 };
   }
@@ -201,7 +204,7 @@ async function runMensalidadeReminders(
 
       const { data: children } = await sb
         .from("filhos_de_santo")
-        .select("id, nome, whatsapp_phone, status, tenant_id, lider_id")
+        .select("id, nome, whatsapp_phone, status, tenant_id, lider_id, mensalidade_isento")
         .or(`tenant_id.eq.${ctx.idTerreiro},lider_id.eq.${ctx.leaderId}`);
 
       const { data: pendingRows } = await sb
@@ -219,6 +222,7 @@ async function runMensalidadeReminders(
       }
 
       for (const child of children || []) {
+        if (child.mensalidade_isento === true) continue;
         const st = String(child.status || "Ativo").trim().toLowerCase();
         if (st === "inativo" || st === "desligado" || st === "falecido") continue;
         const phone = child.whatsapp_phone;
@@ -240,7 +244,7 @@ async function runMensalidadeReminders(
         const valorAtual = Number(currentRow.valor ?? valor);
         const valorEnvio = formatBrl(valorAtual > 0 ? valorAtual : valor);
         const dedupeKey = `disponivel-${fid}-${format(parseISO(dueYmd), "yyyy-MM")}`;
-        if (await whatsappLogExistsToday(sb, tenantId, tipo, dedupeKey, monthStart, fid)) {
+        if (await whatsappLogExistsToday(sb, tenantId, tipo, dedupeKey, todayYmd, fid)) {
           skipped++;
           continue;
         }
@@ -261,7 +265,14 @@ async function runMensalidadeReminders(
         let digits = String(phone).replace(/\D/g, "");
         if (!digits.startsWith("55")) digits = `55${digits}`;
 
-        if(!(await withoutReceiptReviews(sb,[currentRow])).length){skipped++;continue;}
+        // A WhatsApp settlement can commit after the batch was selected.
+        // Check this charge again, within the same house and member, just before sending.
+        const {data:latest,error:latestError}=await sb.from('financeiro')
+          .select('id,status,descricao,filho_id').eq('id',currentRow.id).eq('categoria','Mensalidade')
+          .or(`tenant_id.eq.${tenantId},lider_id.eq.${ctx.leaderId}`).maybeSingle();
+        if(latestError)throw latestError;
+        if(!latest||!rowIsUnpaidMensalidade(latest)||!rowMatchesFilho(latest,fid)) {skipped++;continue;}
+        if(!(await withoutReceiptReviews(sb,[latest])).length){skipped++;continue;}
         await logAndSendWhatsApp(sb, {
           tenantId,
           filhoId: fid,
@@ -310,7 +321,7 @@ export async function dispatchTransmissaoAviso(
   const immediateFailures: Array<{ nome: string; telefone: string; motivo?: string }> = [];
 
   try {
-    if (!(await isOfficialChannelReady())) {
+    if (!nightModeState().active && !(await isOfficialChannelReady())) {
       return { sent: 0, errors: 0, skipped: 0, status: "offline" };
     }
 
@@ -326,7 +337,7 @@ export async function dispatchTransmissaoAviso(
 
     const { data: children } = await sb
       .from("filhos_de_santo")
-      .select("id, nome, whatsapp_phone, status, tenant_id, lider_id")
+      .select("id, nome, whatsapp_phone, status, tenant_id, lider_id, mensalidade_isento")
       .or(`tenant_id.eq.${ctx.idTerreiro},lider_id.eq.${ctx.leaderId}`);
 
     const eligible = (children || []).filter((child) => {
@@ -440,7 +451,9 @@ export type GiraWhatsAppDispatchResult = {
   sent: number;
   errors: number;
   eligible: number;
-  status: "sent" | "partial" | "no_recipients" | "channel_offline" | "disabled" | "failed" | "cancelled";
+  status: "sent" | "partial" | "no_recipients" | "channel_offline" | "disabled" | "failed" | "cancelled" | "already_sent" | "queued";
+  queued?:number;
+  skippedDuplicates?: number;
   externalIds?: string[];
 };
 
@@ -457,6 +470,7 @@ export type DispatchGiraWhatsAppOptions = {
   onlyFilhoIds?: string[];
   /** Progresso por destinatário (painel admin). */
   onProgress?: (p: { sent: number; errors: number; eligible: number; index: number }) => void;
+  dispatchKey?: string;
   shouldCancel?: () => boolean;
 };
 
@@ -473,6 +487,8 @@ export async function dispatchGiraWhatsApp(
   options?: DispatchGiraWhatsAppOptions
 ): Promise<GiraWhatsAppDispatchResult> {
   let sent = 0;
+  let skippedDuplicates = 0;
+  let queued = 0;
   let errors = 0;
   let eligible = 0;
   const externalIds: string[] = [];
@@ -480,7 +496,7 @@ export async function dispatchGiraWhatsApp(
   let dataEvento = "";
   let horaEvento = "";
   try {
-    if (!(await isOfficialChannelReady())) {
+    if (!nightModeState().active && !(await isOfficialChannelReady())) {
       return { sent: 0, errors: 0, eligible: 0, status: "channel_offline", externalIds };
     }
 
@@ -501,7 +517,7 @@ export async function dispatchGiraWhatsApp(
     const prefs = (meta.preferences && typeof meta.preferences === "object"
       ? meta.preferences
       : {}) as Record<string, boolean>;
-    if (prefs.notifGiras === false) {
+    if (prefs.notifGiras === false || prefs.enviosAtivos === false) {
       return { sent: 0, errors: 0, eligible: 0, status: "disabled", externalIds };
     }
 
@@ -529,7 +545,7 @@ export async function dispatchGiraWhatsApp(
 
     const { data: children } = await sb
       .from("filhos_de_santo")
-      .select("id, nome, whatsapp_phone, status, tenant_id, lider_id")
+      .select("id, nome, whatsapp_phone, status, tenant_id, lider_id, mensalidade_isento")
       .or(`tenant_id.eq.${ctx.idTerreiro},lider_id.eq.${ctx.leaderId}`);
 
     const onlyIds = new Set(
@@ -608,12 +624,26 @@ export async function dispatchGiraWhatsApp(
           nomeMembro,
           nomeTerreiro: ctx.nomeTerreiro,
           idTerreiro: ctx.idTerreiro,
-          variables: { ...baseVariables, nome_membro: nomeMembro },
+          variables: {
+            ...baseVariables,
+            nome_membro: nomeMembro,
+            ...(options?.dispatchKey ? { __dispatchKey: `${options.dispatchKey}:${child.id}` } : {}),
+          },
           metaTemplateName: options?.metaTemplateName || null,
         });
-        if (out.externalId) externalIds.push(out.externalId);
-        sent++;
+        if (out.queued) queued++;
+        else if (out.messageId) {
+          externalIds.push(out.messageId);
+          sent++;
+        } else {
+          errors++;
+        }
       } catch (err) {
+        if((err as any)?.code===GIRA_DELIVERY_DUPLICATE){
+          skippedDuplicates++;
+          options?.onProgress?.({sent,errors,eligible,index:batchIndex+1});
+          continue;
+        }
         errors++;
         console.error(`[GIRA WA] filho=${child.id}:`, err);
         const code = (err as { code?: string })?.code || "";
@@ -635,9 +665,11 @@ export async function dispatchGiraWhatsApp(
 
   let status: GiraWhatsAppDispatchResult["status"];
   if (options?.shouldCancel?.()) status = "cancelled";
-  else if (errors > 0 && sent === 0) status = "failed";
-  else if (errors > 0) status = "partial";
+  else if (errors > 0 && sent === 0 && queued === 0) status = "failed";
+  else if (errors > 0 || (sent > 0 && queued > 0)) status = "partial";
   else if (sent > 0) status = "sent";
+  else if (queued > 0) status = "queued";
+  else if (skippedDuplicates > 0) status = "already_sent";
   else if (eligible === 0) status = "no_recipients";
   else status = "no_recipients";
 
@@ -651,7 +683,7 @@ export async function dispatchGiraWhatsApp(
     );
   }
 
-  if (options?.notifyZeladorSummary && ctx) {
+  if (options?.notifyZeladorSummary && ctx && (sent>0 || errors>0)) {
     const eventoRotulo = `${String(event.titulo || "Gira/Evento").trim()} — ${dataEvento} ${horaEvento}`
       .replace(/\s+/g, " ")
       .trim();
@@ -676,18 +708,80 @@ export async function dispatchGiraWhatsApp(
       });
   }
 
-  return { sent, errors, eligible, status, externalIds };
+  return { sent, errors, eligible, status, externalIds, skippedDuplicates,queued };
 }
 
-async function runGiraReminders(
-  sb: SupabaseClient
+function parseEventStartMsBrt(ymd: string, hora?: unknown): number | null {
+  const match = String(hora || "").trim().match(/^(\d{1,2}):(\d{2})/);
+  if (!match) return null;
+  const hh = String(Math.min(23, Math.max(0, Number(match[1])))).padStart(2, "0");
+  const mm = String(Math.min(59, Math.max(0, Number(match[2])))).padStart(2, "0");
+  const ms = new Date(`${ymd}T${hh}:${mm}:00-03:00`).getTime();
+  return Number.isFinite(ms) ? ms : null;
+}
+
+const inFlightGiraReminders = new Set<string>();
+
+function escapeIlikePattern(val: string): string {
+  return val.replace(/[%_\\]/g, (m) => "\\" + m);
+}
+
+async function giraReminderAlreadySentToday(
+  sb: SupabaseClient,
+  tenantId: string,
+  eventId: string,
+  titulo: string,
+  eventYmd: string,
+  todayStr: string,
+  dedupeKey: string
+): Promise<boolean> {
+  if (inFlightGiraReminders.has(dedupeKey)) return true;
+  if (await whatsappLogExistsToday(sb, tenantId, "aviso_gira", dedupeKey, todayStr)) {
+    return true;
+  }
+  const cleanTitulo = String(titulo || "").trim();
+  const dataBr = formatEventDateBr(eventYmd);
+  if (cleanTitulo && dataBr) {
+    const { count, error } = await sb
+      .from("whatsapp_logs")
+      .select("id", { count: "exact", head: true })
+      .eq("tenant_id", tenantId)
+      .eq("tipo", "aviso_gira")
+      .gte("created_at", `${todayStr}T00:00:00-03:00`)
+      .ilike("mensagem", `%${escapeIlikePattern(cleanTitulo)}%`)
+      .ilike("mensagem", `%${escapeIlikePattern(dataBr)}%`);
+    if (error) {
+      console.error(`[GIRA REMINDER] dedupe check error event=${eventId}:`, error.message);
+      return true;
+    }
+    if ((count || 0) > 0) return true;
+
+    const { count: summaryCount, error: summaryErr } = await sb
+      .from("whatsapp_logs")
+      .select("id", { count: "exact", head: true })
+      .eq("tenant_id", tenantId)
+      .eq("tipo", "resumo_disparo_gira")
+      .gte("created_at", `${todayStr}T00:00:00-03:00`)
+      .ilike("mensagem", `%${escapeIlikePattern(cleanTitulo)}%`);
+    if (summaryErr) {
+      console.error(`[GIRA REMINDER] summary dedupe check error event=${eventId}:`, summaryErr.message);
+      return true;
+    }
+    if ((summaryCount || 0) > 0) return true;
+  }
+  return false;
+}
+
+export async function runGiraReminders(
+  sb: SupabaseClient,
+  options: { onlySameDay?: boolean } = {}
 ): Promise<{ sent: number; skipped: number; errors: number; events: number }> {
   let sent = 0;
   let skipped = 0;
   let errors = 0;
   let eventsProcessed = 0;
 
-  if (!(await isOfficialChannelReady())) {
+  if (!nightModeState().active && !(await isOfficialChannelReady())) {
     return { sent: 0, skipped: 0, errors: 0, events: 0 };
   }
 
@@ -747,6 +841,24 @@ async function runGiraReminders(
       skipped++;
       continue;
     }
+    if (options.onlySameDay && daysUntil !== 0) {
+      skipped++;
+      continue;
+    }
+    if (daysUntil === 0) {
+      const startMs = parseEventStartMsBrt(eventYmd, row.hora);
+      if (startMs !== null) {
+        const diffMs = startMs - Date.now();
+        if (diffMs <= 0) {
+          skipped++;
+          continue;
+        }
+        if (diffMs > 4 * 60 * 60 * 1000) {
+          skipped++;
+          continue;
+        }
+      }
+    }
 
     const shouldSend = shouldSendGiraReminderToday({
       todayYmd: todayStr,
@@ -799,12 +911,24 @@ async function runGiraReminders(
     }
 
     const dedupeKey = `gira-lembrete-${eventId}-${todayStr}`;
-    if (await whatsappLogExistsToday(sb, tenantId, "aviso_gira", dedupeKey)) {
+    const eventTitulo = String(row.titulo || "Gira");
+    if (
+      await giraReminderAlreadySentToday(
+        sb,
+        tenantId,
+        eventId,
+        eventTitulo,
+        eventYmd,
+        todayStr,
+        dedupeKey
+      )
+    ) {
       skipped++;
       continue;
     }
 
     eventsProcessed++;
+    inFlightGiraReminders.add(dedupeKey);
     try {
       const result = await dispatchGiraWhatsApp(
         sb,
@@ -816,7 +940,7 @@ async function runGiraReminders(
           hora: String(row.hora || ""),
           banner_url: row.banner_url ?? null,
         },
-        { messageSuffix: dedupeKey, bypassFanoutCooldown: true, notifyZeladorSummary: true }
+        { messageSuffix: dedupeKey, dispatchKey: dedupeKey, bypassFanoutCooldown: true, notifyZeladorSummary: true }
       );
       sent += result.sent;
       errors += result.errors;
@@ -826,6 +950,8 @@ async function runGiraReminders(
     } catch (err) {
       errors++;
       console.error(`[GIRA REMINDER] event=${eventId}:`, err);
+    } finally {
+      inFlightGiraReminders.delete(dedupeKey);
     }
   }
 
@@ -843,7 +969,9 @@ export async function runMensalidadeCronJobs(
   // de runMensalidadeReminders é bloqueado fora do dia 1.
   const { syncAllMensalidadePendenciasForCron } = await import("./mensalidadePendenciasCron.js");
   const pendencias = await syncAllMensalidadePendenciasForCron(sb);
-  const mensalidade = await runMensalidadeReminders(sb, options);
+  const initial=await runMensalidadeReminders(sb,options);
+  const cadence=await runConfiguredMonthlyReminders(sb);
+  const mensalidade={sent:initial.sent+cadence.sent,skipped:initial.skipped+cadence.skipped,errors:initial.errors+cadence.errors};
   return { pendencias, mensalidade };
 }
 

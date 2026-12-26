@@ -1,5 +1,8 @@
-/** Formata telefone BR para exibição (aceita 10–13 dígitos, com ou sem DDI/0). */
+import { hasInternationalPrefix, internationalPhone, formatMemberPhone } from '../../lib/memberPhone.js';
+
+/** Formata BR e preserva o DDI explícito de contatos internacionais. */
 export function formatTelefoneBr(raw: string): string {
+  if (hasInternationalPrefix(raw)) return formatMemberPhone(raw);
   let digits = String(raw || '').replace(/\D/g, '');
   if (digits.startsWith('55') && digits.length >= 12) digits = digits.slice(2);
   if (digits.startsWith('0') && digits.length >= 11) digits = digits.slice(1);
@@ -45,6 +48,10 @@ export function isValidTelefoneBr(raw: string): boolean {
 }
 
 export function telefoneHref(raw: string): string {
+  if (hasInternationalPrefix(raw)) {
+    const international = internationalPhone(raw);
+    return international ? `tel:${international}` : 'tel:';
+  }
   let digits = String(raw || '').replace(/\D/g, '');
   if (digits.startsWith('55') && digits.length >= 12) return `tel:+${digits}`;
   if (digits.startsWith('0')) digits = digits.slice(1);

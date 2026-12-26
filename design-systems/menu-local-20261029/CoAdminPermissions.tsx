@@ -2,8 +2,12 @@ import {useEffect,useMemo,useRef,useState} from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import {ArrowRight,BookOpen,CalendarDays,Check,Eye,Image,Landmark,MapPin,MessageCircle,Package,ShieldCheck,ShoppingBag,UsersRound,Wallet,X} from 'lucide-react';
 import './coadmin-permissions.css';
+import {previewSession} from './remote/session';
+import {isCarePilotTenant} from '../../lib/care';
 
 export const COADMIN_MODULES=[
+ {key:'care',label:'Consulentes e atendimentos',description:'Cadastros, agenda, serviços e trabalhos da casa',icon:UsersRound},
+ {key:'care_records',label:'Prontuário de consulentes',description:'Registros internos e orientações compartilhadas',icon:ShieldCheck},
  {key:'members',label:'Filhos de Santo',description:'Cadastros, fichas e dados dos membros',icon:UsersRound},
  {key:'giras',label:'Giras e obrigações',description:'Agenda, frequência, preceitos e preparações',icon:CalendarDays},
  {key:'finance',label:'Financeiro da casa',description:'Mensalidades, lançamentos e relatórios internos',icon:Wallet},
@@ -56,6 +60,7 @@ export function CoAdminPermissionsDialog({
   setError('');
   setConfirmRevoke(false);
  },[member?.id,existing?.ativo,existing?.updated_at,existing?.permissoes]);
+ let carePilot=false;try{carePilot=isCarePilotTenant(previewSession().tenantId);}catch{carePilot=false;}
  const total=useMemo(()=>Object.keys(levels).length,[levels]);
  const manages=useMemo(()=>Object.values(levels).filter(v=>v==='gerenciar').length,[levels]);
  const active=existing?.ativo===true;
@@ -103,7 +108,7 @@ export function CoAdminPermissionsDialog({
       <span>Área do sistema</span><span>Nível de acesso</span>
      </div>
      <div className="cap-modules">
-      {COADMIN_MODULES.map(({key,label,description,icon:Icon})=>{
+      {COADMIN_MODULES.filter(module=>carePilot||!['care','care_records'].includes(module.key)).map(({key,label,description,icon:Icon})=>{
        const value=levels[key]||'none';
        return <div key={key} className={`cap-module ${value==='none'?'cap-disabled':'cap-enabled'}`}>
         <div className="cap-module-heading">

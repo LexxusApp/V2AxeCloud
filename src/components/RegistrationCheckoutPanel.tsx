@@ -42,6 +42,7 @@ type EfiConfig = {
     issues: string[];
   };
   cardAvailable: boolean;
+  cardProvider?: 'asaas' | 'efi';
   cardTokenizationReady?: boolean;
   cardSetup?: { issues: string[] };
 };
@@ -180,7 +181,7 @@ export function RegistrationCheckoutPanel({
   redirectToDashboard = true,
   onSuccess,
 }: RegistrationCheckoutPanelProps) {
-  const { premium: catalogPrice } = usePlansCatalog();
+  const { premium: catalogPrice } = usePlansCatalog({ tenantId: tenantId || "" });
   const base = themes[variant];
   const isCompactLight = compact && variant === 'light';
   const t = {
@@ -269,7 +270,7 @@ export function RegistrationCheckoutPanel({
     setError(null);
     try {
       const [cfgRes, ctxRes] = await Promise.all([
-        authFetch(`/api/v1/checkout/efi/config?billingCycle=${billingCycle}`, { cache: 'no-store' }),
+        authFetch(`/api/v1/checkout/efi/config?billingCycle=${billingCycle}&tenantId=${encodeURIComponent(tenantId)}`, { cache: 'no-store' }),
         authFetch(`/api/v1/checkout/efi/context?tenantId=${encodeURIComponent(tenantId)}`, {
           cache: 'no-store',
           headers: await authHeaders(),
@@ -414,18 +415,32 @@ export function RegistrationCheckoutPanel({
     setCardPaymentError(null);
 
     try {
-      const brand = await detectCardBrand(cardNumber);
-      const { payment_token } = await createEfiPaymentToken({
-        payeeCode: config.payeeCode,
-        sandbox: config.sandbox,
-        brand,
-        number: cardNumber,
-        cvv: cardCvv,
-        expirationMonth: cardExpMonth,
-        expirationYear: cardExpYear,
-        holderName,
-        holderDocument: holderCpf,
-      });
+      let paymentToken: string | undefined = undefined;
+      let cardPayload: any = undefined;
+
+      if (config.cardProvider === 'asaas') {
+        cardPayload = {
+          holderName,
+          number: cardNumber.replace(/\D/g, ''),
+          expiryMonth: cardExpMonth,
+          expiryYear: cardExpYear.length === 2 ? `20${cardExpYear}` : cardExpYear,
+          ccv: cardCvv,
+        };
+      } else {
+        const brand = await detectCardBrand(cardNumber);
+        const tokenRes = await createEfiPaymentToken({
+          payeeCode: config.payeeCode,
+          sandbox: config.sandbox,
+          brand,
+          number: cardNumber,
+          cvv: cardCvv,
+          expirationMonth: cardExpMonth,
+          expirationYear: cardExpYear,
+          holderName,
+          holderDocument: holderCpf,
+        });
+        paymentToken = tokenRes.payment_token;
+      }
 
       const res = await authFetch('/api/v1/checkout/efi/card', {
         method: 'POST',
@@ -434,7 +449,8 @@ export function RegistrationCheckoutPanel({
           tenantId,
           purpose,
           billingCycle,
-          payment_token,
+          payment_token: paymentToken,
+          card: cardPayload,
           customer: {
             name: holderName,
             cpf: holderCpf,
@@ -738,7 +754,7 @@ export function RegistrationCheckoutPanel({
               <form onSubmit={(e) => void handleCardPay(e)} className={formGap}>
                 <p className={introClass}>
                   {isRenewal ? cardIntro : `Assinatura ${billingCycle === 'annual' ? 'anual' : 'mensal'}`} ({config.amountLabel || fallbackAmountLabel}
-                  {config.periodLabel || (billingCycle === 'annual' ? '/ano' : catalogPrice.period)}). Cartão tokenizado pela Efí — não passa pelo nosso servidor.
+                  {config.periodLabel || (billingCycle === 'annual' ? '/ano' : catalogPrice.period)}). Pagamento seguro com cartão de crédito via gateway protegido.
                 </p>
 
                 {config.cardTokenizationReady === false && config.cardSetup?.issues?.length ? (

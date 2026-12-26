@@ -1,5 +1,4 @@
 export type PublicTerreiro = {
-  gerenciada?: boolean;
   slug: string;
   nome: string;
   fotoUrl: string | null;
@@ -10,6 +9,7 @@ export type PublicTerreiro = {
   bairro: string | null;
   whatsapp: string | null;
   verificada: boolean;
+  gerenciada?: boolean;
   destaque: boolean;
   pedidosAtivos: boolean;
   mensagemPedidos: string | null;

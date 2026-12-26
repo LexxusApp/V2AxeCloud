@@ -159,7 +159,8 @@ export function resolveMetaTemplateName(tipo: string): string {
     );
   }
   if (normalized === "aviso_gira") {
-    return String(process.env.WA_META_TEMPLATE_AVISO_GIRA || "").trim() || AVISO_GIRA_TEMPLATE;
+    // Lembretes da corrente usam somente o modelo Utility autorizado.
+    return AVISO_GIRA_TEMPLATE;
   }
   if (normalized === "transmissao_aviso" || normalized === "mural_aviso") {
     return (
@@ -629,19 +630,30 @@ export function buildAvisoGiraComponents(
 export function buildContaAtivaComponents(
   nomeMembro: string,
   nomeTerreiro: string,
-  variables?: Record<string, string | number>
+  variables?: Record<string, string | number>,
+  templateOverride?: string | null
 ): MetaTemplateComponent[] {
   const v = variables || {};
   const registro = String(v.filho_login_id || "").trim();
   const email = String(v.email_filho || "").trim();
-  const templateName = resolveMetaTemplateName("dados_acesso");
+  const templateName = templateOverride || resolveMetaTemplateName("dados_acesso");
+  if (v.member_access_link) {
+    const phone = String(v.whatsapp_filho || '').replace(/\D/g, '');
+    const login = email ? `E-mail: ${email}` : phone ? `WhatsApp: +${phone}` : `Registro: ${registro || 'disponível no cadastro'}`;
+    return [{ type: 'body', parameters: [
+      textParam(String(v.nome_filho || nomeMembro || 'Membro')),
+      textParam(String(v.nome_terreiro || nomeTerreiro || 'Terreiro')),
+      textParam(`Login — ${login} · Link direto: ${v.member_access_link} · Link temporário de uso único. Abra o link e defina sua nova senha para entrar.`, 512),
+    ] }];
+  }
+
 
   if (templateName === CONTA_MEMBRO_CADASTRO_TEMPLATE) {
-    const loginDetail = email
+    const loginDetail = v.senha_personalizada ? `Login: ${email || registro || '—'}` : email
       ? `Login: seu E-mail (${email}), WhatsApp ou Registro (${registro || "—"})`
       : `Login: seu WhatsApp ou Registro (${registro || "—"})`;
     const rawCpf = String(v.codigo_cpf || v.cpf_prefix || v.cpf || v.senha_acesso || "").replace(/\D/g, "");
-    const senhaValue = rawCpf.length >= 6 ? rawCpf.slice(0, 6) : (v.senha ? String(v.senha).trim() : "6 primeiros dígitos do CPF");
+    const senhaValue = v.senha_personalizada ? String(v.senha_acesso || '') : rawCpf.length >= 6 ? rawCpf.slice(0, 6) : String(v.senha || 'Solicite sua senha à zeladoria');
     const credencialText = `${loginDetail} · Senha: ${senhaValue} · Link: https://axecloud.com.br/entrar?modo=filho`;
     return [
       {
@@ -659,7 +671,7 @@ export function buildContaAtivaComponents(
     const loginDetail = email
       ? `Seu login é seu E-mail (${email}), WhatsApp ou Registro (${registro || "—"}).`
       : `Seu login é seu WhatsApp ou registro ${registro || "—"}.`;
-    const credencialText = `${loginDetail} A chave de entrada são os 6 primeiros dígitos do seu CPF.`;
+    const credencialText = `${loginDetail} Senha: ${v.senha_acesso || 'Solicite sua senha à zeladoria'}.`;
     return [
       {
         type: "body",
@@ -678,7 +690,7 @@ export function buildContaAtivaComponents(
       parameters: [
         textParam(String(v.nome_filho || nomeMembro || "Membro")),
         textParam(String(v.nome_terreiro || nomeTerreiro || "Terreiro")),
-        textParam(registro || "—"),
+        textParam(v.senha_personalizada ? `${registro || '—'} · Senha: ${v.senha_acesso || ''}` : registro || "—"),
       ],
     },
   ];
@@ -824,7 +836,7 @@ export function resolveForgotPasswordTemplateName(): string {
       process.env.WA_META_TEMPLATE_FORGOT_PASSWORD ||
         process.env.WA_META_TEMPLATE_RECUPERAR_SENHA ||
         ""
-    ).trim() || "recuperar_senha_axec"
+    ).trim() || "recuperar_senha_axecloud"
   );
 }
 
@@ -1387,7 +1399,7 @@ export function buildMetaTemplateComponentsForTipo(
     return buildAvisoGiraComponents(variables, nomeMembro, nomeTerreiro, templateNameOverride);
   }
   if (isContaAtivaTemplate(tipo) || isDadosAcessoTemplate(tipo)) {
-    return buildContaAtivaComponents(nomeMembro, nomeTerreiro, variables);
+    return buildContaAtivaComponents(nomeMembro, nomeTerreiro, variables, templateNameOverride);
   }
   if (t === "boas_vindas_zelador") {
     return buildBoasVindasZeladorComponents(nomeMembro, nomeTerreiro, variables);
@@ -1517,9 +1529,9 @@ export function buildWhatsAppAuditMessage(
     const nome = String(v.nome_filho || nomeMembro);
     const loginId = String(v.filho_login_id || "");
     const senha = String(v.senha_acesso || "");
-    const loginUrl = String(v.login_url || resolveFilhoLoginPublicUrl());
+    const loginUrl = v.member_access_link ? resolveFilhoLoginPublicUrl() : String(v.login_url || resolveFilhoLoginPublicUrl());
     const idPart = loginId ? ` · Registro: ${loginId}` : "";
-    const senhaPart = senha ? ` · Código CPF: ${senha}` : "";
+    const senhaPart = v.member_access_link ? ' · Link seguro enviado (oculto no histórico)' : senha ? ' · Senha enviada (oculta no histórico)' : '';
     return `Dados de acesso: ${nome}${idPart}${senhaPart} · ${loginUrl} · No app: giras, mensalidade, obrigações, recados e chat · Guia: https://axecloud.com.br/instrucoes/membro`;
   }
 

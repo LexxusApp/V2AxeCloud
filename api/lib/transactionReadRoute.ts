@@ -1,9 +1,9 @@
 import type { Express } from 'express';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { requireAuthOrRespond } from './requireAuth.js';
-import { normalizeQueryTenantId, resolveFilhoHouseRefs, resolveFinanceiroTenantScope as resolveScope } from './tenantAccess.js';
+import { normalizeQueryTenantId, resolveFilhoHouseRefs, resolveLeaderId, resolveFinanceiroTenantScope as resolveScope } from './tenantAccess.js';
 import { resolveFilhoRowIdForFinance } from './resolveFilhoRowIdForFinance.js';
-import { fetchFinanceiroRowsForFilho } from './fetchFinanceiroRowsForFilho.js';
+import { fetchFinanceiroRowsForFilho, fetchMemberFinancePage } from './fetchFinanceiroRowsForFilho.js';
 import { safeErrorMessage } from './safeError.js';
 import {readActiveDelegation} from './delegatedAccess.js';
 import {grantAllows} from '../../lib/delegatedPolicy.js';
@@ -29,6 +29,8 @@ export function registerTransactionReadRoute(app: Express, { supabaseAdmin }: { 
       const limNum = limit ? Number(limit) : 150;
 
       if (userRoleStr === "filho") {
+        const houseId = await resolveLeaderId(supabaseAdmin,String(actualChild?.tenant_id || actualChild?.lider_id || ''));
+        if (!houseId || (tenantIdRaw && await resolveLeaderId(supabaseAdmin,tenantIdRaw) !== houseId)) return res.status(403).json({error:'Acesso negado.'});
         const jwtUid = authUser.id;
         const jwtEm = String(authUser.email || "").trim().toLowerCase();
         let fid: string | null = null;
@@ -43,14 +45,21 @@ export function registerTransactionReadRoute(app: Express, { supabaseAdmin }: { 
           console.error("[SERVER] resolveFilhoRowIdForFinance:", e?.message || e);
         }
         if (!fid) {
-          return res.json({ data: [] });
+          return res.status(403).json({error:'Vínculo de membro não encontrado.'});
         }
         try {
-          const rows = await fetchFinanceiroRowsForFilho(supabaseAdmin, fid, limNum);
+          const revision = async () => {
+            const {data,error} = await supabaseAdmin.from('financeiro_revisoes').select('revisao').eq('tenant_id',houseId).maybeSingle();
+            if (error) throw error;
+            return 'v1:'+String(data?.revisao ?? 0);
+          };
+          const before = paginated ? await revision() : '';
+          const rows = paginated ? await fetchMemberFinancePage(supabaseAdmin,fid,houseId,pageSize,pageOffset) : await fetchFinanceiroRowsForFilho(supabaseAdmin, fid, limNum);
+          if (paginated && before !== await revision()) return res.status(409).json({error:'O extrato mudou durante a leitura.',code:'FINANCE_SNAPSHOT_CHANGED'});
           const filtered = rows.filter(
             (r: any) => String(r?.status || "").toLowerCase() !== "excluido"
           );
-          return res.json({ data: filtered });
+          return res.json({ data: filtered, ...(paginated ? {hasMore:rows.length===pageSize,offset:pageOffset,ledgerRevision:before} : {}) });
         } catch (e: any) {
           console.error("[SERVER] fetchFinanceiroRowsForFilho:", e?.message || e);
           return res.status(500).json({ error: safeErrorMessage(e, "Erro ao listar financeiro") });

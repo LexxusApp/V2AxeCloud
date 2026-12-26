@@ -1,3 +1,5 @@
+import {assertTenantDispatchAllowed} from './tenantDispatchPolicy.js';
+import {deferNightOutbound,withNightIntent} from './nightOutbound.js';
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   sendEvolutionTemplateByInstance,
@@ -18,6 +20,7 @@ import {
   waitForPersistentPhoneCooldown,
 } from "./whatsappPersistentLimits.js";
 import {
+  getWhatsAppDeliveryTrackingClient,
   acceptWhatsAppDelivery,
   beginWhatsAppDelivery,
   failWhatsAppDelivery,
@@ -53,6 +56,7 @@ type QueueJob = {
   skipSendWindow: boolean;
   skipPhoneCooldown: boolean;
   deliveryId?: string;
+  tracking?: WhatsAppDeliveryContext;
   resolve: (value: { messageId?: string; deliveryId?: string }) => void;
   reject: (error: Error) => void;
   retries: number;
@@ -225,7 +229,13 @@ async function executeJob(job: QueueJob): Promise<{ messageId?: string; delivery
     await waitForSendSpacing(job.meta, job.phone);
     await waitForPhoneCooldown(job.phone, job.sb, job.skipPhoneCooldown);
 
-    const out =
+    const policyDb=job.sb||getWhatsAppDeliveryTrackingClient();
+    if(job.meta.tenantId){if(!policyDb)throw Error('Preferências dos disparos indisponíveis');await assertTenantDispatchAllowed(policyDb,job.meta.tenantId,job.meta.tipo||job.templateName||'');}
+    const deferred=await deferNightOutbound({kind:job.kind==='template'?'evolution_template':'evolution_text',recipient:job.phone,
+      payload:{instanceName:job.instanceName,text:job.text,templateName:job.templateName,language:job.templateLanguage,components:job.templateComponents},source:job.meta.tipo,template:job.templateName,
+      tracking:job.tracking||{tenantId:job.meta.tenantId,source:job.meta.tipo,metadata:{filhoId:job.meta.filhoId}}},policyDb||undefined);
+    if(deferred)return deferred;
+    const out = await withNightIntent(job.meta.tipo,job.templateName,async()=>
       job.kind === "template"
         ? await sendEvolutionTemplateByInstance(
             job.instanceName,
@@ -234,7 +244,8 @@ async function executeJob(job: QueueJob): Promise<{ messageId?: string; delivery
             String(job.templateLanguage || "pt_BR"),
             job.templateComponents || []
           )
-        : await sendEvolutionTextByInstance(job.instanceName, job.phone, job.text);
+        : await sendEvolutionTextByInstance(job.instanceName, job.phone, job.text));
+    if((out as any).queued)return out;
     hourlyCount += 1;
     dailyCount += 1;
     consecutiveFailures = 0;
@@ -253,6 +264,7 @@ async function executeJob(job: QueueJob): Promise<{ messageId?: string; delivery
       instanceName: job.instanceName,
       retry: job.retries,
     });
+    if((err as any)?.code==='WA_DISPATCH_DISABLED')throw err;
     consecutiveFailures += 1;
     lastSendFinishedAt = Date.now();
     if (consecutiveFailures >= CIRCUIT_FAIL_THRESHOLD) {
@@ -290,7 +302,7 @@ async function processQueue(): Promise<void> {
         job.resolve(out);
       } catch (err) {
         const error = err instanceof Error ? err : new Error(String(err));
-        if (job.retries < MAX_RETRIES && isRetryableError(error)) {
+        if (String(job.meta.tipo||'').trim().toLowerCase()!=='aviso_gira' && job.retries < MAX_RETRIES && isRetryableError(error)) {
           job.retries += 1;
           const backoff = Math.min(60_000, 3000 * 2 ** job.retries);
           console.warn(
@@ -337,6 +349,8 @@ export async function sendEvolutionTextQueued(
   if (!body) throw new Error("Mensagem vazia.");
 
   const meta = resolveJobMeta(options);
+  const deferred=await deferNightOutbound({kind:'evolution_text',recipient:phone,payload:{instanceName,text:body},source:meta.tipo,tracking:{tenantId:meta.tenantId,source:meta.tipo,sourceId:options?.sourceId,requestedBy:options?.requestedBy,idempotencyKey:options?.idempotencyKey,metadata:options?.metadata}},options?.sb);
+  if(deferred)return deferred;
   if (
     meta.category === "campaign" &&
     !options?.skipSendWindow &&
@@ -376,6 +390,7 @@ export async function sendEvolutionTextQueued(
   return new Promise((resolve, reject) => {
     queue.push({
       kind: "text",
+      tracking,
       instanceName,
       phone,
       text: body,
@@ -408,6 +423,8 @@ export async function sendEvolutionTemplateQueued(
   if (!name) throw new Error("Nome do template Meta inválido.");
 
   const meta = resolveJobMeta(options);
+  const deferred=await deferNightOutbound({kind:'evolution_template',recipient:phone,payload:{instanceName,templateName:name,language,components},source:meta.tipo,template:name,tracking:{tenantId:meta.tenantId,source:meta.tipo,sourceId:options?.sourceId,requestedBy:options?.requestedBy,idempotencyKey:options?.idempotencyKey,metadata:options?.metadata}},options?.sb);
+  if(deferred)return deferred;
   const tracking: WhatsAppDeliveryContext = {
     tenantId: meta.tenantId || null,
     recipientName: options?.recipientName,
@@ -434,6 +451,7 @@ export async function sendEvolutionTemplateQueued(
   return new Promise((resolve, reject) => {
     queue.push({
       kind: "template",
+      tracking,
       instanceName,
       phone,
       text: "[template:" + name + "]",

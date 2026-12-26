@@ -244,6 +244,8 @@ export async function retryWhatsAppDelivery(
   }
 
   const request = (row.request_payload || {}) as Record<string, unknown>;
+  if (request.redacted === true && request.reason === 'member_credentials')
+    throw Object.assign(new Error('Reenvie os dados pelo cadastro do membro, definindo e confirmando a senha.'), { status: 422 });
   const context = {
     tenantId: row.tenant_id || null,
     recipientName: row.recipient_name || null,

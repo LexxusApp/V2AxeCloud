@@ -1,10 +1,4 @@
 import type { SupabaseClient, User } from "@supabase/supabase-js";
-import {
-  dispatchZeladorWelcomeWhatsApp,
-  loadWelcomeMessageConfig,
-  normalizeBrazilMsisdn,
-  renderWelcomeMessage,
-} from "./welcomeMessage.js";
 import { createAuditLog } from "./createAuditLog.js";
 import { logEvent } from "./auditLog.js";
 import { safeErrorMessage } from "./safeError.js";
@@ -111,41 +105,7 @@ export async function runCreateTenant(
   );
   if (profileError) console.error("[adminCreateTenant] profile:", profileError);
 
-  let welcomeStatus: "skipped" | "queued" | "no-phone" | "disabled" = "skipped";
-  try {
-    const cfg = await loadWelcomeMessageConfig(supabaseAdmin);
-    if (!cfg.enabled) {
-      welcomeStatus = "disabled";
-    } else {
-      const msisdn = normalizeBrazilMsisdn(whatsapp || "");
-      if (!msisdn) {
-        welcomeStatus = "no-phone";
-      } else {
-        const text = renderWelcomeMessage(cfg.template, {
-          nome_terreiro,
-          nome_zelador,
-          email,
-          senha: password,
-          site: cfg.loginUrl,
-          assinatura: cfg.signature,
-        });
-        welcomeStatus = "queued";
-        void dispatchZeladorWelcomeWhatsApp({
-          msisdn,
-          freeText: text,
-          nome_zelador,
-          nome_terreiro,
-          email,
-          senha: password,
-          site: cfg.loginUrl,
-        }).catch((err) =>
-          console.error("[adminCreateTenant] welcome WA:", err?.message || err)
-        );
-      }
-    }
-  } catch (welErr: unknown) {
-    console.error("[adminCreateTenant] welcome setup:", welErr);
-  }
+  const welcomeStatus = "disabled" as const;
 
   void import("./opsAlertWhatsApp.js")
     .then(({ notifyOpsNewTerreiro }) =>

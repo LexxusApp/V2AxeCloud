@@ -126,7 +126,6 @@ export default function Subscription({ session, tenantData, onPlanUpdated, hideH
   const [loading, setLoading] = useState<string | null>(null);
   const [payCycle, setPayCycle] = useState<'monthly' | 'annual' | null>(null);
   const payRef = useRef<HTMLDivElement>(null);
-  const { plans: plansConfig, loading: fetchingPlans } = usePlansCatalog();
   const currentBillingCycle = useSubscriptionBillingCycle(
     String(tenantData?.tenant_id || ''),
     tenantData?.billing_cycle,
@@ -149,6 +148,7 @@ export default function Subscription({ session, tenantData, onPlanUpdated, hideH
   };
 
   const tenantId = String(tenantData?.tenant_id || session?.user?.id || '').trim();
+  const { plans: plansConfig, loading: fetchingPlans, refresh } = usePlansCatalog({ tenantId: tenantId || "" });
 
   const checkoutPanel = payCycle && tenantId ? (
     <div ref={payRef} className="mt-5">
@@ -173,6 +173,9 @@ export default function Subscription({ session, tenantData, onPlanUpdated, hideH
     return formatPriceBRL(n);
   };
 
+  if (!plansConfig.premium?.price_cents) {
+    return <div role="status">{fetchingPlans ? "Consultando mensalidade…" : <>Preço indisponível. <button type="button" onClick={() => void refresh()}>Tentar novamente</button></>}</div>;
+  }
   if (fetchingPlans) {
     if (onlyCurrentPlan) {
       return (

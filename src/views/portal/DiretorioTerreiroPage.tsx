@@ -17,7 +17,7 @@ import { ROUTES } from '../../lib/routes';
 import { applyCustomPageSeo } from '../../lib/seo';
 import { trackConversionEvent } from '../../lib/trackConversion';
 import { getFeaturedTerreiroCopy } from '../../../lib/diretorioSeoShared';
-import { buildDiretorioWhatsappHref } from '../../../lib/diretorioWhatsapp';
+import { buildDiretorioWhatsappHref, isDiretorioWhatsappOpen } from '../../../lib/diretorioWhatsapp';
 import { formatTelefoneBr } from '../../lib/formatTelefone';
 import { publicGiraTime, publicRadarCaption, pilotNetworkNames } from '../../lib/pilotRadarPublic';
 import {
@@ -310,6 +310,12 @@ export default function DiretorioTerreiroPage() {
   const [error, setError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<ProfileTab>('visao-geral');
   const [shareStatus, setShareStatus] = useState('');
+  const [whatsappOpen, setWhatsappOpen] = useState(() => isDiretorioWhatsappOpen());
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setWhatsappOpen(isDiretorioWhatsappOpen()), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
   const tabRefs = useRef<Record<ProfileTab, HTMLButtonElement | null>>({
     'visao-geral': null, agenda: null, publicacoes: null, atendimentos: null, fotos: null, informacoes: null,
   });
@@ -334,6 +340,22 @@ export default function DiretorioTerreiroPage() {
   }, [slug]);
 
   useDiretorioTerreiroJsonLd(terreiro);
+
+  useEffect(() => {
+    if (!slug) return;
+    let active=true, busy=false;
+    const refreshContact=async()=>{
+      if(busy||document.visibilityState==='hidden')return;
+      busy=true;
+      try{const profile=await fetchDiretorioTerreiro(slug);if(active)setTerreiro(profile);}
+      catch{if(active)setTerreiro(previous=>previous?{...previous,hasWhatsapp:false,whatsappDisponivel:false,whatsapp:null,telefone:null}:previous);}
+      finally{busy=false;}
+    };
+    const timer=window.setInterval(()=>void refreshContact(),30_000);
+    window.addEventListener('focus',refreshContact);
+    return()=>{active=false;window.clearInterval(timer);window.removeEventListener('focus',refreshContact);};
+  },[slug]);
+
 
   const activateTab = (tab: ProfileTab) => {
     setActiveTab(tab);
@@ -363,7 +385,7 @@ export default function DiretorioTerreiroPage() {
 
   const official = Boolean(terreiro.verificada || terreiro.gerenciada);
   const whatsappContextMessage = `Conheci o ${terreiro.nome} no AxéCloud e quero saber mais sobre giras e atendimentos.`;
-  const whatsappHref = terreiro.gerenciada
+  const whatsappHref = terreiro.gerenciada && whatsappOpen
     ? buildDiretorioWhatsappHref(
         terreiro,
         servicosData.whatsappAtendimento || terreiro.whatsapp,

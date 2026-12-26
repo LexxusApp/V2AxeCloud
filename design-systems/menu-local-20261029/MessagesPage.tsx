@@ -43,7 +43,7 @@ type Props = {
   openRequest?: { id: string; version: number };
   members: DemoMember[];
   state: LocalInbox;
-  onChange: (state: LocalInbox) => void;
+  onChange: (state: LocalInbox | ((current: LocalInbox) => LocalInbox)) => void | Promise<void>;
   createRequest: number;
   onCreateHandled: () => void;
 };
@@ -217,7 +217,7 @@ export default function MessagesPage({
     }
   }, [openRequest, state.conversations]);
   useEffect(() => {
-    if (threadOpen && current?.unread && !reading.current.has(current.id)) {
+    if (threadOpen && current?.unread && !sending && !reading.current.has(current.id)) {
       const id = current.id;
       reading.current.add(id);
       Promise.resolve(
@@ -233,7 +233,7 @@ export default function MessagesPage({
           reading.current.delete(id);
         });
     }
-  }, [current?.id, current?.unread, threadOpen, state.conversations]);
+  }, [current?.id, current?.unread, threadOpen, state.conversations, sending]);
   async function openConversation(id: string) {
     setSelectedId(id);
     setThreadOpen(true);
@@ -249,10 +249,11 @@ export default function MessagesPage({
   }
   async function updateDraft(patch: { body?: string; attachment?: File }) {
     if (!current) return;
-    await onChange({
-      ...state,
-      drafts: { ...state.drafts, [current.id]: { ...draft, ...patch } },
-    });
+    const id = current.id;
+    await onChange(latest => ({
+      ...latest,
+      drafts: { ...latest.drafts, [id]: { ...(latest.drafts[id] || { body: "" }), ...patch } },
+    }));
   }
   async function send(e: FormEvent) {
     e.preventDefault();
@@ -267,6 +268,7 @@ export default function MessagesPage({
     sendLock.current = true;
     setSending(true);
     setFileError("");
+    setFeedback("");
     const message: LocalMessage = {
       id: crypto.randomUUID(),
       sender: "self",
@@ -276,25 +278,24 @@ export default function MessagesPage({
       attachment: draft.attachment,
     };
     try {
-      await onChange({
-        conversations: state.conversations.map((c) =>
+      await onChange(latest => ({
+        conversations: latest.conversations.map((c) =>
           c.id === current.id
             ? { ...c, messages: [...c.messages, message] }
             : c,
         ),
-        drafts: { ...state.drafts, [current.id]: { body: "" } },
-      });
-      setFeedback("Mensagem enviada.");
+        drafts: { ...latest.drafts, [current.id]: { body: "" } },
+      }));
       composer.current?.focus();
     } catch (reason) {
-      setFileError(
-        reason instanceof Error
-          ? reason.message
-          : "Não foi possível enviar. Seu rascunho foi preservado.",
-      );
+      const detail = reason instanceof Error ? reason.message : "Não foi possível enviar. Seu rascunho foi preservado.";
+      setFileError(/Failed to fetch|NetworkError|Load failed/i.test(detail)
+        ? "Não foi possível confirmar o envio. Seu rascunho foi preservado. Confira a conversa antes de reenviar."
+        : detail);
     } finally {
       sendLock.current = false;
       setSending(false);
+      requestAnimationFrame(() => composer.current?.focus({ preventScroll: true }));
     }
   }
 
@@ -795,10 +796,10 @@ export default function MessagesPage({
                                 {m.sender === "self" && (
                                   <span>
                                     {m.state === "failed"
-                                      ? "Falha simulada"
+                                      ? "Não enviada"
                                       : m.state === "sent"
                                         ? "Enviada"
-                                        : "Aguardando confirmação"}
+                                        : "Enviando…"}
                                   </span>
                                 )}
                               </footer>

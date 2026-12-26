@@ -7,7 +7,7 @@ export type CashEntry = {
   id: string; description: string; date: string; category: string;
   kind: 'income' | 'expense'; cents: number; memberId?: string; createdAt: number;
 };
-export type LedgerEntry = CashEntry & { source: 'manual' | 'monthly' | 'cantina' | 'example' | 'store'; memberName?: string };
+export type LedgerEntry = CashEntry & { source: 'manual' | 'monthly' | 'cantina' | 'example' | 'store' | 'care'; memberName?: string };
 export const financialMoney = (cents: number) => (cents / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 export function buildLocalLedger(members: DemoMember[], paid: string[], cantinaReceived: number | readonly CantinaReceipt[], manual: CashEntry[], charges?: readonly MonthlyCharge[]): LedgerEntry[] {
   const seedDays = ['03', '09', '13', '17', '22', '26'];

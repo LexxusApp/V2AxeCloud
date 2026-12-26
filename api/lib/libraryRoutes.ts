@@ -54,7 +54,7 @@ export function registerLibraryRoutes(app: Express, { supabaseAdmin, slugifyStor
       const ok = await assertZeladorOrGlobalAdmin(supabaseAdmin, user, String(tenantId));
       if (!ok) return res.status(403).json({ error: "Acesso negado" });
 
-      const reader = await resolveLibraryReader(supabaseAdmin, user, String(tenantId),true);
+      const reader = await resolveLibraryReader(supabaseAdmin, user, String(tenantId),true,"gerenciar");
       if (!reader.manager) return res.status(403).json({ error: 'Apenas a gestão pode publicar materiais.' });
 
       const safeCategoria = slugifyStoragePath(categoria || 'geral');
@@ -96,7 +96,7 @@ export function registerLibraryRoutes(app: Express, { supabaseAdmin, slugifyStor
         return res.status(400).json({ error: "storagePath inválido para este tenant" });
       }
 
-      const reader = await resolveLibraryReader(supabaseAdmin, user, String(tenantId),true);
+      const reader = await resolveLibraryReader(supabaseAdmin, user, String(tenantId),true,"gerenciar");
       if (!reader.manager) return res.status(403).json({ error: 'Apenas a gestão pode publicar materiais.' });
       let audience;
       try { audience = await validateLibraryRecipients(supabaseAdmin, String(tenantId), req.body); }
@@ -135,9 +135,10 @@ export function registerLibraryRoutes(app: Express, { supabaseAdmin, slugifyStor
     }
 
     try {
-      const reader = await resolveLibraryReader(supabaseAdmin, user, tenantId,true);
+      const reader = await resolveLibraryReader(supabaseAdmin, user, tenantId,true,"gerenciar");
       if (!reader.manager) return res.status(403).json({ error: "Acesso negado" });
       const resolvedId = await resolveLeaderId(tenantId);
+      const permittedRefs = await libraryHouseRefs(supabaseAdmin, tenantId);
       const { data: row, error: fetchErr } = await supabaseAdmin
         .from("biblioteca")
         .select("id, tenant_id, storage_path")
@@ -152,12 +153,13 @@ export function registerLibraryRoutes(app: Express, { supabaseAdmin, slugifyStor
       }
 
       const storagePath = String(row.storage_path || "").replace(/\\/g, "/");
+      if (storagePath && (!permittedRefs.includes(storagePath.split("/")[0]) || storagePath.split("/").some(segment=>segment==="."||segment==="..") || storagePath.includes("\0"))) return res.status(403).json({error:"Caminho inválido para este terreiro."});
       if (storagePath) {
         const { error: removeError } = await supabaseAdmin.storage.from("biblioteca_estudos").remove([storagePath]);
         if (removeError) throw removeError;
       }
 
-      const { error: delErr } = await supabaseAdmin.from("biblioteca").delete().eq("id", materialId);
+      const { error: delErr } = await supabaseAdmin.from("biblioteca").delete().eq("id", materialId).eq("tenant_id", rowTenant);
       if (delErr) throw delErr;
 
       res.json({ success: true });

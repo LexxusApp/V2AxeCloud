@@ -10,6 +10,7 @@ export type DiretorioTerreiro = {
   telefone: string | null;
   whatsapp?: string | null;
   hasWhatsapp?: boolean;
+  whatsappDisponivel?: boolean;
   fotoUrl: string | null;
   coverPhotoUrl?: string | null;
   galleryPhotoUrls?: string[];

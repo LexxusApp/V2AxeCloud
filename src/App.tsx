@@ -1,5 +1,7 @@
+import { resolveAppTenantScope, shouldShowAppBootstrapSpinner } from './lib/appBootstrapState';
 import React, { useState, useEffect, useRef, useMemo } from "react";
 
+import {useTenantModuleAccess} from './hooks/useTenantModuleAccess';
 import SubscriptionLock from "./components/SubscriptionLock";
 import { supabase } from "./lib/supabase";
 import { authFetch } from "./lib/authenticatedFetch";
@@ -7,8 +9,8 @@ import { Session } from "@supabase/supabase-js";
 import { Loader2, ShieldAlert } from "lucide-react";
 import { cn } from "./lib/utils";
 import { ROUTES } from "./lib/routes";
-import { isLifetimePlan } from "./constants/plans";
-import { isSubscriptionBlockedAfterDue } from "./lib/subscriptionDue";
+
+
 import { isFinancialNavTab } from "./constants/appNav";
 // Views pesadas viram chunks separados, carregados sob demanda.
 import AppViewRouter, {
@@ -72,13 +74,15 @@ export default function App({
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(true);
   const [isInitializing, setIsInitializing] = useState(true);
-  const [subscriptionActive, setSubscriptionActive] = useState(true);
+
   const [isAdminGlobal, setIsAdminGlobal] = useState(false);
   const [userRole, setUserRole] = useState<"admin" | "filho" | null>(null);
   const [activeTab, setActiveTab] = useState("dashboard");
+  const moduleAccess=useTenantModuleAccess(session,activeTab,surface==='dashboard');
   const [isBlocked, setIsBlocked] = useState(false);
   const [isDeleted, setIsDeleted] = useState(false);
   const [tenantData, setTenantData] = useState<AppTenantData | null>(null);
+  const [verifiedMemberScope, setVerifiedMemberScope] = useState<{userId:string;tenantId:string}|null>(null);
   const [selectedChildId, setSelectedChildId] = useState<string | null>(null);
   const [filhoFotoUrl, setFilhoFotoUrl] = useState<string | null>(null);
   /** Falha ao recuperar tenant após API + fallback (evita shell “zumbi”). */
@@ -104,14 +108,20 @@ export default function App({
 
   const lastAuthUserIdRef = useRef<string | null>(null);
 
-  const isFilhoForPush = userRole === "filho";
+  const requiresMemberScope = Boolean(session?.user && (isFilhoIdentity(session.user) || readPersistedFilhoFlag(session.user.id) || userRole === "filho"));
+  const effectiveTenantId = resolveAppTenantScope({
+    userId: session?.user?.id, isMember: requiresMemberScope,
+    candidate: tenantData?.tenant_id || tenantAnchorId, confirmed: verifiedMemberScope,
+  });
+  const memberScopePending = requiresMemberScope && !effectiveTenantId;
+  const isFilhoForPush = userRole === "filho" && !memberScopePending;
   const {
     permission,
     subscribe,
     loading: pushLoading,
   } = useWebPush(
     session?.user?.id || null,
-    tenantData?.tenant_id || null,
+    effectiveTenantId,
     isFilhoForPush,
   );
 
@@ -125,43 +135,20 @@ export default function App({
     () =>
       !!session?.user &&
       (readPersistedFilhoFlag(session.user.id) || roleAnchor === "filho") &&
-      (userRole !== "filho" || tenantData?.role !== "filho"),
-    [session?.user, userRole, roleAnchor, tenantData?.role],
+      (userRole !== "filho" || tenantData?.role !== "filho" || memberScopePending),
+    [session?.user, userRole, roleAnchor, tenantData?.role, memberScopePending],
   );
 
-  const effectiveTenantId = useMemo(
-    () => String(tenantData?.tenant_id || tenantAnchorId || "").trim() || null,
-    [tenantData?.tenant_id, tenantAnchorId],
-  );
-
-  const blockingSpinnerActive = useMemo(() => {
-    const hasMinProfile =
-      !!session?.user &&
-      !!userRole &&
-      (!!effectiveTenantId || userRole === "filho");
-
-    if (isInitializing || loading) {
-      if (hasMinProfile) return false;
-      return true;
-    }
-    if (!session?.user) return false;
-    if (tenantRecoveryFailed) return false;
-    return (
-      isSessionHydrating ||
-      !userRole ||
-      pendingFilhoHydration ||
-      (!!userRole && !effectiveTenantId && userRole !== "filho")
-    );
-  }, [
+  const blockingSpinnerActive = shouldShowAppBootstrapSpinner({
+    hasSession: !!session?.user,
+    userRole,
+    effectiveTenantId,
     isInitializing,
     loading,
-    session?.user,
     tenantRecoveryFailed,
     isSessionHydrating,
-    userRole,
     pendingFilhoHydration,
-    effectiveTenantId,
-  ]);
+  });
 
   useEffect(() => {
     const ready =
@@ -339,19 +326,7 @@ export default function App({
     return () => document.removeEventListener("visibilitychange", onVisible);
   }, []);
 
-  useEffect(() => {
-    const onBeforeUnload = (event: BeforeUnloadEvent) => {
-      try {
-        if (sessionStorage.getItem("axecloud_critical_txn") !== "1") return;
-      } catch {
-        return;
-      }
-      event.preventDefault();
-      event.returnValue = "Uma transação importante está em andamento.";
-    };
-    window.addEventListener("beforeunload", onBeforeUnload);
-    return () => window.removeEventListener("beforeunload", onBeforeUnload);
-  }, []);
+
 
   /**
    * Após falha do tenant-info ou timeout: valida sessão real com getSession(),
@@ -376,18 +351,19 @@ export default function App({
       }
 
       const persistedFilho = readPersistedFilhoFlag(userId);
-      let tid = readCachedTenantIdForUser(userId);
+      const isFilhoAuth = persistedFilho || isFilhoIdentity(fresh.user, undefined, authRole);
+      // A previous house in storage is a display hint, never a confirmed member scope.
+      let tid = isFilhoAuth ? '' : readCachedTenantIdForUser(userId);
       if (!tid || (persistedFilho && tid === userId)) {
-        tid = await resolveTenantFromSupabase(userId, userEmail ?? undefined);
+        tid = await resolveTenantFromSupabase(userId, userEmail ?? undefined, {member:isFilhoAuth});
         if (tid) writeCachedTenantIdForUser(userId, tid);
       }
 
-      const isFilhoAuth =
-        persistedFilho || isFilhoIdentity(fresh.user, undefined, authRole);
       persistFilhoFlag(isFilhoAuth, userId);
 
       if (tid) {
         const nomeTerreiro = await resolveTerreiroNomeFromSupabase(tid);
+        if (lastAuthUserIdRef.current !== userId) return false;
         setSession(fresh);
         setUserRole(isFilhoAuth ? "filho" : "admin");
         writeUserRoleAnchor(isFilhoAuth ? "filho" : "admin");
@@ -398,8 +374,8 @@ export default function App({
           tenant_id: tid,
           role: isFilhoAuth ? "filho" : "admin",
         });
+        if (isFilhoAuth) setVerifiedMemberScope({userId,tenantId:tid});
         writeCachedTenantIdForUser(userId, tid, nomeTerreiro);
-        setSubscriptionActive(true);
         setIsAdminGlobal(false);
         setLegalTermsAccepted(
           isFilhoAuth
@@ -426,7 +402,6 @@ export default function App({
           tenant_id: userId,
           role: "admin",
         });
-        setSubscriptionActive(true);
         setIsAdminGlobal(false);
         setLegalTermsAccepted(
           hasAcceptedLegalTerms(userId, null) ? true : null,
@@ -451,6 +426,7 @@ export default function App({
   ) => {
     if (tenantLoadInFlightRef.current === userId) return;
     tenantLoadInFlightRef.current = userId;
+    setVerifiedMemberScope(null);
 
     // Timeouts curtos: melhor cair pro cache+recovery do que travar a UI.
     // Quem ja tem cache hidratado nao ve o spinner — esse fetch e essencialmente
@@ -513,6 +489,13 @@ export default function App({
             (signal) => authFetch(url, { signal }, accessToken ?? undefined),
           );
 
+          if (response.status === 401) {
+            console.warn('[App] /api/tenant-info retornou 401 - recuperando via cache/Supabase sem deslogar.');
+            const ok = await recoverTenantAfterFailure(userId, userEmail, authRole);
+            if (!ok) setTenantRecoveryFailed(true);
+            return;
+          }
+
           if (response.status === 403) {
             const errorData = await response.json();
             if (errorData.status === "blocked") setIsBlocked(true);
@@ -523,6 +506,7 @@ export default function App({
           if (!response.ok)
             throw new Error(`HTTP error! status: ${response.status}`);
           const data = await response.json();
+          if (lastAuthUserIdRef.current !== userId) return;
 
           // Reset block/delete states on successful load
           setIsBlocked(false);
@@ -582,6 +566,7 @@ export default function App({
                 .from("filhos_de_santo")
                 .select("id, foto_url, lider_id, tenant_id")
                 .eq("email", userEmail)
+                .eq("user_id", userId)
                 .maybeSingle();
               childData = byEmail.data;
               childError = byEmail.error;
@@ -653,6 +638,7 @@ export default function App({
             whatsapp_missing: data.whatsapp_missing === true,
           });
           if (String(tenantId || "").trim()) {
+            if (role === 'filho') setVerifiedMemberScope({userId,tenantId:String(tenantId).trim()});
             writeCachedTenantIdForUser(userId, String(tenantId), nome);
           }
 
@@ -667,25 +653,7 @@ export default function App({
             setActiveTab((prev) => normalizeFilhoTab(prev));
           }
 
-          // 3. Subscription (Filhos de Santo não precisam de assinatura ativa)
-          if (isGlobalAdmin || role === "filho") {
-            setSubscriptionActive(true);
-          } else if (isLifetimePlan(plan)) {
-            // Planos vitalícios (vita/cortesia): ativo se status for 'active' ou se não houver registro de assinatura
-            setSubscriptionActive(!data.status || data.status === "active");
-          } else if (!data.status || data.status === "pending") {
-            setSubscriptionActive(false);
-          } else if (!data.expires_at) {
-            setSubscriptionActive(false);
-          } else {
-            const status = String(data.status || "").toLowerCase();
-            const isBlockedAfterDue = isSubscriptionBlockedAfterDue(
-              data.expires_at,
-            );
-            const isActive = status === "active" && !isBlockedAfterDue;
-            setSubscriptionActive(isActive);
-          }
-
+          // Module access is verified independently by the server; cache cannot grant it.
           return;
         } catch (err: any) {
           console.warn(
@@ -762,7 +730,8 @@ export default function App({
       if (
         (event === "INITIAL_SESSION" || event === "SIGNED_IN") &&
         session &&
-        initializedRef.current
+        initializedRef.current &&
+        lastAuthUserIdRef.current === session.user.id
       ) {
         const {
           data: { session: fresh },
@@ -858,7 +827,6 @@ export default function App({
                 role: cachedRoleAnchor,
               });
               setIsAdminGlobal(false);
-              setSubscriptionActive(true);
               setLoading(false);
               setIsSessionHydrating(false);
             } else {
@@ -889,7 +857,6 @@ export default function App({
             if (isFilhoAuth) {
               setUserRole("filho");
               setIsAdminGlobal(false);
-              setSubscriptionActive(true);
             }
             await loadAllTenantData(
               currentSession.user.id,
@@ -915,12 +882,12 @@ export default function App({
             setUserRole(null);
             setLegalTermsAccepted(null);
             setIsAdminGlobal(false);
-            setSubscriptionActive(true);
             setTenantData(null);
             writeTenantAnchorToStorage(null);
             setTenantAnchorId(null);
             writeUserRoleAnchor(null);
             setRoleAnchor(null);
+            setVerifiedMemberScope(null);
             setSelectedChildId(null);
             setFilhoFotoUrl(null);
             setTenantRecoveryFailed(false);
@@ -992,7 +959,18 @@ export default function App({
       localStorage.getItem("axecloud-auth-token")
     )
       return;
-    if (!session) goToLogin();
+    if (!session) {
+      void supabase.auth.getSession().then(({ data: { session: confirmed } }) => {
+        if (!confirmed) {
+          const hasToken =
+            typeof window !== "undefined" &&
+            Boolean(localStorage.getItem("axecloud-auth-token"));
+          if (!hasToken) {
+            goToLogin();
+          }
+        }
+      });
+    }
   }, [surface, session, loading, isInitializing, isSessionHydrating]);
 
   useEffect(() => {
@@ -1269,7 +1247,20 @@ export default function App({
     );
   }
 
-  if (isDeleted) {
+  if (['checking','error','revoked'].includes(moduleAccess.state)) {
+    return <div className="min-h-screen bg-black flex flex-col items-center justify-center p-6 text-center gap-5 text-white">
+      <AuthScreenBackground className="fixed inset-0"/>
+      <div className="relative z-10 max-w-md space-y-5">
+        {moduleAccess.state==='checking'?<Loader2 className="w-10 h-10 animate-spin text-primary mx-auto"/>:<ShieldAlert className="w-10 h-10 text-amber-500 mx-auto"/>}
+        <h2 className="text-xl font-bold">{moduleAccess.state==='checking'?'Verificando o acesso à sua casa':'Não foi possível confirmar seu acesso'}</h2>
+        <p className="text-gray-400">{moduleAccess.state==='checking'?'Aguarde a confirmação da sua conta e assinatura.':'Confira sua conexão e tente novamente. Seus dados continuam guardados.'}</p>
+        {moduleAccess.state!=='checking'&&<button className="bg-primary text-black rounded-xl px-6 py-3 font-bold" onClick={moduleAccess.retry}>Tentar novamente</button>}
+        <button className="block mx-auto text-gray-300" onClick={()=>void performFastLogout()}>Sair da conta</button>
+      </div>
+    </div>;
+  }
+
+  if (isDeleted || moduleAccess.state==='deleted') {
     return (
       <div className="min-h-screen bg-black flex items-center justify-center p-6 relative overflow-hidden">
         <AuthScreenBackground className="fixed inset-0" />
@@ -1295,7 +1286,7 @@ export default function App({
     );
   }
 
-  if (isBlocked) {
+  if (isBlocked || moduleAccess.state==='blocked') {
     return (
       <div className="min-h-screen bg-black flex items-center justify-center p-6 relative overflow-hidden">
         <AuthScreenBackground className="fixed inset-0" />
@@ -1323,9 +1314,11 @@ export default function App({
 
   // Show lock screen if subscription is not active AND user is not admin
   // Admins and Children should always have access to the system
-  if (!subscriptionActive && !isAdminGlobal && userRole !== "filho") {
+  if (moduleAccess.state==='subscription_expired') {
     return (
       <SubscriptionLock
+        session={session}
+        onAccessRestored={() => window.location.assign("/dashboard")}
         plan={tenantData?.plan}
         subscriptionStatus={tenantData?.status}
       />

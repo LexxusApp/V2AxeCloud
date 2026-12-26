@@ -221,7 +221,7 @@ export async function handleWhatsappRoute(action: string, req: any, res: any): P
         const result = await resendDadosAcessoWhatsAppForTenant(sb, resendTenant);
         if (!result.total && result.skippedNoPhone > 0 && !result.sent) {
           return sendJson(res, 400, {
-            error: "Nenhum filho com WhatsApp e CPF cadastrados para envio de acesso.",
+            error: "Nenhum membro ativo com WhatsApp válido para envio. Confira o telefone no perfil do membro.",
             ...result,
           });
         }

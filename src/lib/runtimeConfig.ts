@@ -18,17 +18,26 @@ function fromWindow(): Partial<RuntimePublicConfig> {
 export function getRuntimeSupabaseUrl(): string {
   const runtime = fromWindow().supabaseUrl?.trim();
   if (runtime) return runtime;
-  return String(import.meta.env.VITE_SUPABASE_URL || '').trim();
+  const envMeta = typeof import.meta !== 'undefined' ? (import.meta as any).env : undefined;
+  const fromMeta = envMeta?.VITE_SUPABASE_URL;
+  const fromProc = typeof process !== 'undefined' ? process.env?.VITE_SUPABASE_URL : undefined;
+  return String(fromMeta || fromProc || '').trim();
 }
 
 export function getRuntimeSupabaseAnonKey(): string {
   const runtime = fromWindow().supabaseAnonKey?.trim();
   if (runtime) return runtime;
-  return String(import.meta.env.VITE_SUPABASE_ANON_KEY || '').trim();
+  const envMeta = typeof import.meta !== 'undefined' ? (import.meta as any).env : undefined;
+  const fromMeta = envMeta?.VITE_SUPABASE_ANON_KEY;
+  const fromProc = typeof process !== 'undefined' ? process.env?.VITE_SUPABASE_ANON_KEY : undefined;
+  return String(fromMeta || fromProc || '').trim();
 }
 
 export function getRuntimeVapidPublicKey(): string {
   const runtime = fromWindow().vapidPublicKey?.trim();
   if (runtime) return runtime;
-  return String(import.meta.env.VITE_VAPID_PUBLIC_KEY || '').trim();
+  const envMeta = typeof import.meta !== 'undefined' ? (import.meta as any).env : undefined;
+  const fromMeta = envMeta?.VITE_VAPID_PUBLIC_KEY;
+  const fromProc = typeof process !== 'undefined' ? process.env?.VITE_VAPID_PUBLIC_KEY : undefined;
+  return String(fromMeta || fromProc || '').trim();
 }

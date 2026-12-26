@@ -1,0 +1,7 @@
+/* Match a 90% desktop view without changing the browser's zoom preference.
+   Apply to the whole manager document so portalled dialogs, menus and tooltips
+   use the same coordinate system as the sidebar and content. */
+@media screen and (min-width: 921px) {
+  html { zoom: .9; }
+  .prototype { min-height: calc(100dvh / .9); }
+}

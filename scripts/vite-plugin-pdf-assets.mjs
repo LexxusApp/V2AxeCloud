@@ -20,6 +20,7 @@ export function scopePdfViewerCss(css) {
 }
 
 // Fonts, CMaps and decoders must match the bundled PDF.js version and stay same-origin.
+/** @returns {import('vite').Plugin} */
 export function pdfAssetsPlugin() {
   return {
     name: 'pdf-reader-assets',

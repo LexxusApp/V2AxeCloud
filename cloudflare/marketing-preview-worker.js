@@ -49,7 +49,7 @@ export default {
     }
     if (/^\/recursos\/(?:%3c|<)a/i.test(path)) return respond(redirect('/recursos', 301));
     if (path === '/terreiro') return respond(redirect('/terreiros', 302));
-    if (/^\/(?:terreiro|terreiros)\/(?:associacao-araxa|templo-de-umbanda-pai-jobim-da-guine|centro-espirita-lar-de-nana)(?:\/.*|\.md)?$/.test(path)) {
+    if (/^\/(?:terreiro|terreiros)\/(?:.*\/)?(?:associacao-araxa|templo-de-umbanda-pai-jobim-da-guine|centro-espirita-lar-de-nana|templo-cigano-pai-everton-de-oxala-quimbanda-nacao-umbanda-cruz-alta-rs)(?:\/.*|\.md)?$/.test(path)) {
       return respond(new Response('Perfil removido por solicitação do responsável.', {
         status: 410,
         headers: { 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' },
@@ -122,8 +122,26 @@ export default {
           ? `/api/v1/public/diretorio/render/terreiro/${encodeURIComponent(decodeURIComponent(profile[1]))}`
           : `/api/v1/public/diretorio/render/${city[1].toLowerCase()}/${encodeURIComponent(decodeURIComponent(city[2]))}`;
         const renderUrl = new URL(renderPath, url);
-        const rendered = await env.API.fetch(new Request(renderUrl, request));
+        const rendered = await fetch(new Request(renderUrl, {method:'GET',headers:{Accept:'text/html'},signal:AbortSignal.timeout(15000)}));
         if (rendered.status === 400) return respond(new Response('Página não encontrada.', { status: 404 }));
+        if (rendered.ok) {
+          const shell = await asset('/__react_shell');
+          if (shell.ok) {
+            const seo = await rendered.text();
+            const head = seo.match(/<head[^>]*>([\s\S]*?)<\/head>/i)?.[1] || '';
+            const article = seo.match(/<article id="axecloud-seo-static"[\s\S]*?<\/article>/i)?.[0] || '';
+            let html = await shell.text();
+            if (head && article && html.includes('SEO_HEAD_INJECT') && html.includes('SEO_BODY_INJECT')) {
+              html = html.replace(/<!-- SEO_HEAD_INJECT -->[\s\S]*?<!-- \/SEO_HEAD_INJECT -->/, () => `<!-- SEO_HEAD_INJECT -->${head}<!-- /SEO_HEAD_INJECT -->`)
+                .replace(/<!-- SEO_BODY_INJECT -->[\s\S]*?<!-- \/SEO_BODY_INJECT -->/, () => `<!-- SEO_BODY_INJECT -->${article}<!-- /SEO_BODY_INJECT -->`);
+              const headers = new Headers(rendered.headers);
+              headers.delete('Content-Length');
+              headers.set('Content-Type', 'text/html; charset=utf-8');
+              return respond(new Response(html, {status: rendered.status, headers}));
+            }
+            return respond(new Response(seo, {status: rendered.status, headers: rendered.headers}));
+          }
+        }
         return respond(rendered);
       } catch {
         return respond(new Response('Perfil temporariamente indisponível.', { status: 503 }));

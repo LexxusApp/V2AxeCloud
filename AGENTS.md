@@ -8,3 +8,9 @@
 - **Supabase (projeto remoto)**: o CLI está ligado ao project **`vlaojhfwhqmwudqsumpi`** (AxeCloud). Para migrations, SQL, diagnóstico e alterações de schema/dados, **executar directamente** via `npx supabase` (`db push`, `db query --linked`, `migration list`, etc.) — não pedir ao utilizador para aplicar SQL manualmente no dashboard, salvo bloqueio real de credenciais.
 - **Deploy Cloudflare (automático)**: após commit + push de mudanças para produção, publique somente pelos projetos Workers configurados (`wrangler.*.jsonc`). Nunca recrie fallback para servidor de origem. Confirme as rotas oficiais e o runtime `cloudflare-container` após cada publicação de API.
 - **Segredos de produção**: mantenha credenciais exclusivamente nos secrets/variables dos Workers e no Supabase. Não versione `.env`, certificados ou tokens.
+
+- **Páginas públicas e bundles**: `/privacidade*`, `/termos*`, `/recursos*`, `/conteudo*` e as páginas comerciais devem continuar com bypass de Worker (`script: null`) no Cloudflare, assim como `/m-assets*`, para servir HTML e arquivos pela VPS. Não reative as rotas antigas de `axecloud-marketing-content`: elas entregavam HTML com bundles inexistentes e causavam páginas em branco. Após publicar, execute `npm run verify:marketing:public` no domínio público, além de validar os arquivos na origem.
+
+- **Antes de reiniciar a API**: execute `node scripts/verify-api-syntax.mjs` nos arquivos já publicados na VPS antes de qualquer `pm2 reload/restart axecloud-api`, inclusive em correções pontuais. O comando só analisa sintaxe e não executa jobs nem envia mensagens. Se falhar, corrija ou reverta os arquivos antes de recarregar.
+
+- **Rotas do Nginx**: a expressão que encaminha rotas do app deve terminar com `(?:/|$)` após a lista de nomes. O prefixo `/financeiro` não pode capturar `/financeiro-para-terreiros`, nem `/mensalidades` capturar `/mensalidades-para-terreiros`.

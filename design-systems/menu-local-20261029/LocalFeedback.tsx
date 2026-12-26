@@ -43,7 +43,19 @@ export function LocalFeedbackProvider({ children }: { children: ReactNode }) {
  const visibleActivities=allActivities.filter(row=>row.key!=='notifications'&&!(row.key&&inlineResources[row.key]));
  const activities=visibleActivities.filter(activityUsesPanel),compactActivities=visibleActivities.filter(row=>!activityUsesPanel(row)),compactActivity=compactActivities.at(-1);
  const autoDismiss=useRef<ReturnType<typeof createActivityAutoDismiss>|null>(null),interaction=useRef({pointer:false,focus:false});
- useEffect(()=>{autoDismiss.current=createActivityAutoDismiss(operations);return()=>{autoDismiss.current?.stop();autoDismiss.current=null;};},[]);
+ useEffect(()=>{autoDismiss.current=createActivityAutoDismiss(operations,{delay:10000});return()=>{autoDismiss.current?.stop();autoDismiss.current=null;};},[]);
+ useEffect(()=>{
+  const timer=setInterval(()=>{
+   if(interaction.current.pointer||interaction.current.focus)return;
+   const now=Date.now();
+   for(const act of operations.snapshot()){
+    if(act.state==='done'&&now-act.started>=10000){
+     operations.dismiss(act.id);
+    }
+   }
+  },1000);
+  return()=>clearInterval(timer);
+ },[]);
  const pause=(kind:'pointer'|'focus',active:boolean)=>{interaction.current[kind]=active;autoDismiss.current?.setPaused(interaction.current.pointer||interaction.current.focus);};
  const running = activities.filter(row => row.state === 'working'||row.state!=='error'&&row.files.some(file=>!['done','error'].includes(file.phase))).length, failed = activities.filter(row => row.state === 'error').length, awaiting = activities.filter(row => row.state !== 'working' && row.delivery && operationPending(row)).length;
  useEffect(() => {let reveal=false;for(const row of activities){if(!last.current.has(row.id)||row.state==='error'&&last.current.get(row.id)!=='error')reveal=true;last.current.set(row.id,row.state);}if(reveal)setExpanded(true);},[activities]);
@@ -54,5 +66,5 @@ export function LocalFeedbackProvider({ children }: { children: ReactNode }) {
   try { await withOperation(operation, write); operation.complete(); }
   catch (reason) { const error = reason instanceof Error ? reason : new Error('A operação não foi confirmada. Confira os dados antes de tentar novamente.'); operation.fail(error); throw error; }
  };
- return <FeedbackContext.Provider value={{change}}><InlineActivityContext.Provider value={registerInline}>{children}{compactActivity&&<CompactActivity activity={compactActivity} withPanel={activities.length>0} onPointer={active=>pause('pointer',active)} onFocus={active=>pause('focus',active)}/>} {activities.length > 0 && <aside className="activity-center" aria-label="Atividades do sistema" onPointerEnter={()=>pause('pointer',true)} onPointerLeave={()=>pause('pointer',false)} onFocusCapture={()=>pause('focus',true)} onBlurCapture={event=>{if(!event.currentTarget.contains(event.relatedTarget as Node|null))pause('focus',false);}}><div className="activity-center-header"><button type="button" onClick={() => setExpanded(!expanded)} aria-expanded={expanded} aria-controls="activity-center-list"><span><strong>Atividades</strong><small role="status">{running ? `${running} em andamento` : failed ? `${failed} com falha` : awaiting ? `${awaiting} aguardando entrega` : 'Operações recentes'}</small></span><ChevronDown size={18} className={expanded ? 'expanded' : ''}/></button>{activities.some(row => !operationPending(row)) && <button type="button" className="activity-clear" onClick={() => operations.clearFinished()} aria-label="Limpar atividades finalizadas"><CheckCheck size={18}/></button>}</div>{expanded && <ol id="activity-center-list" className="activity-center-list">{activities.slice().reverse().map(activity => <ActivityRow key={activity.id} activity={activity}/>)}</ol>}</aside>}</InlineActivityContext.Provider></FeedbackContext.Provider>;
+ return <FeedbackContext.Provider value={{change}}><InlineActivityContext.Provider value={registerInline}>{children}{compactActivity&&<CompactActivity activity={compactActivity} withPanel={activities.length>0} onPointer={active=>pause('pointer',active)} onFocus={active=>pause('focus',active)}/>} {activities.length > 0 && <aside className="activity-center" aria-label="Atividades do sistema" onPointerEnter={()=>pause('pointer',true)} onPointerLeave={()=>pause('pointer',false)} onFocusCapture={()=>pause('focus',true)} onBlurCapture={event=>{if(!event.currentTarget.contains(event.relatedTarget as Node|null))pause('focus',false);}}><div className="activity-center-header"><button type="button" onClick={() => setExpanded(!expanded)} aria-expanded={expanded} aria-controls="activity-center-list"><span><strong>Atividades</strong><small role="status">{running ? `${running} em andamento` : failed ? `${failed} com falha` : awaiting ? `${awaiting} aguardando entrega` : 'Operações recentes'}</small></span><ChevronDown size={18} className={expanded ? 'expanded' : ''}/></button><button type="button" className="activity-clear" onClick={() => activities.forEach(row => { if (row.state !== 'working') operations.dismiss(row.id); })} aria-label="Fechar atividades" title="Fechar"><X size={18}/></button></div>{expanded && <ol id="activity-center-list" className="activity-center-list">{activities.slice().reverse().map(activity => <ActivityRow key={activity.id} activity={activity}/>)}</ol>}</aside>}</InlineActivityContext.Provider></FeedbackContext.Provider>;
 }

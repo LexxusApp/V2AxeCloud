@@ -2,10 +2,10 @@ import type { Express, Request, Response } from "express";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { requireTenantReadAccess } from "./secureRoutes.js";
 import {
-  assertZeladorOrGlobalAdmin,
   resolveAuthenticatedFilho,
 } from "./tenantAccess.js";
 import { safeErrorMessage } from "./safeError.js";
+import {resolveLibraryReader,validateLibraryRecipients} from './libraryAudienceAccess.js';
 
 type Deps = { supabaseAdmin: SupabaseClient };
 
@@ -80,6 +80,7 @@ async function allowedForChild(
       .from("fundamentos_acessos")
       .select("id")
       .eq("fundamento_id", item.id)
+      .eq("tenant_id", item.tenant_id)
       .eq("filho_id", child.id)
       .maybeSingle();
     return Boolean(data);
@@ -95,7 +96,8 @@ async function resolveContext(
 ) {
   const access = await requireTenantReadAccess(supabaseAdmin, req, res, tenantRaw);
   if (!access) return null;
-  const isManager = await assertZeladorOrGlobalAdmin(supabaseAdmin, access.user, access.tenantId);
+  const writing=!['GET','HEAD'].includes(req.method);
+  const isManager = (await resolveLibraryReader(supabaseAdmin,access.user,access.tenantId,req.query.userRole==='admin'||writing,writing?'gerenciar':'visualizar')).manager;
   const child = isManager ? null : await loadChild(supabaseAdmin, access.user.id);
   if (!isManager && !child) {
     res.status(403).json({ error: "Perfil de filho de santo não encontrado." });
@@ -247,13 +249,15 @@ export function registerFundamentosRoutes(app: Express, deps: Deps) {
     if (!ctx.isManager) return res.status(403).json({ error: "Acesso restrito à zeladoria." });
     try {
       const payload = itemPayload(req.body || {});
+      const recipients=cleanList(req.body?.filhos_permitidos);
+      if(recipients.length)await validateLibraryRecipients(supabaseAdmin,ctx.tenantId,{visibilidade:"individual",destinatarios:recipients});
       const { data, error } = await supabaseAdmin
         .from("fundamentos_acervo")
         .insert({ ...payload, tenant_id: ctx.tenantId, autor_id: ctx.user.id })
         .select("*")
         .single();
       if (error) throw error;
-      await syncIndividualAccess(supabaseAdmin, data.id, ctx.tenantId, ctx.user.id, cleanList(req.body?.filhos_permitidos));
+      await syncIndividualAccess(supabaseAdmin, data.id, ctx.tenantId, ctx.user.id, recipients);
       await supabaseAdmin.from("fundamentos_audit_logs").insert({
         fundamento_id: data.id,
         tenant_id: ctx.tenantId,
@@ -273,6 +277,8 @@ export function registerFundamentosRoutes(app: Express, deps: Deps) {
     if (!ctx.isManager) return res.status(403).json({ error: "Acesso restrito à zeladoria." });
     try {
       const payload = itemPayload(req.body || {});
+      const recipients=cleanList(req.body?.filhos_permitidos);
+      if(recipients.length)await validateLibraryRecipients(supabaseAdmin,ctx.tenantId,{visibilidade:"individual",destinatarios:recipients});
       const { data, error } = await supabaseAdmin
         .from("fundamentos_acervo")
         .update(payload)
@@ -281,7 +287,7 @@ export function registerFundamentosRoutes(app: Express, deps: Deps) {
         .select("*")
         .single();
       if (error) throw error;
-      await syncIndividualAccess(supabaseAdmin, data.id, ctx.tenantId, ctx.user.id, cleanList(req.body?.filhos_permitidos));
+      await syncIndividualAccess(supabaseAdmin, data.id, ctx.tenantId, ctx.user.id, recipients);
       await supabaseAdmin.from("fundamentos_audit_logs").insert({
         fundamento_id: data.id,
         tenant_id: ctx.tenantId,

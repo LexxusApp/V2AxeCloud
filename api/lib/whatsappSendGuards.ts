@@ -49,7 +49,7 @@ export async function assertTenantWhatsAppDailyQuota(
     .from("whatsapp_logs")
     .select("id", { count: "exact", head: true })
     .eq("tenant_id", tenantId)
-    .eq("status", "sent")
+    .in("status", ["sent", "delivered", "read"])
     .gte("created_at", `${today}T00:00:00`);
   if (error) throw error;
   const used = count || 0;
@@ -134,7 +134,7 @@ export async function assertFanoutCooldown(sb: SupabaseClient, tenantId: string,
     .select("created_at")
     .eq("tenant_id", tenantId)
     .eq("tipo", tipo)
-    .eq("status", "sent")
+    .in("status", ["sent", "delivered", "read"])
     .order("created_at", { ascending: false })
     .limit(1)
     .maybeSingle();

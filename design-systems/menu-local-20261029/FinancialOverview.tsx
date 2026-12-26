@@ -1,3 +1,4 @@
+import {ReportActions} from './ReportActions';
 import PageLoading from "../shared/PageLoading";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -610,6 +611,7 @@ export default function FinancialOverview({
                   <span>Baixar extrato</span>
                 </button>
               </div>
+              <ReportActions kind="financeiro" filters={{start:period+"-01"}}/>
               <div className="f-ledger-tools">
                 <label className="f-search">
                   <Search size={18} />

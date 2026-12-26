@@ -1,4 +1,4 @@
-import {PILOT_TENANT,PILOT_MANAGERS} from './pilot-interface-policy.js';
+import {PILOT_TENANT,PILOT_MANAGERS,matchesPilotManager} from './pilot-interface-policy.js';
 import {normalizePilotRadar,publicPilotRadar,pilotRadarDirectory} from './pilot-radar-contract.js';
 import {operationRolloutMode,requirePilotOperationAccess} from './pilot-operation-access.js';
 const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{'Content-Type':'application/json','Cache-Control':'private, no-store','Vary':'Authorization, Cookie','X-Content-Type-Options':'nosniff'}});
@@ -27,7 +27,7 @@ export async function handlePilotRadar(request,env,fetcher=fetch){
    if(url.searchParams.has('tenantId')&&!PILOT_MANAGERS.some(m=>m.id===url.searchParams.get('tenantId')))throw fail('Casa não autorizada.',403);
    db=await connection(env,fetcher,authorization);
    const auth=await fetcher(db.config.supabaseUrl+'/auth/v1/user',{headers:db.headers});if(!auth.ok)throw fail('Sua sessão precisa ser renovada.',401);const user=await auth.json();
-   const manager=PILOT_MANAGERS.find(m=>m.id===user.id&&String(m.email).toLowerCase()===String(user.email||'').toLowerCase());
+   const manager=PILOT_MANAGERS.find(m=>matchesPilotManager(m,user,env.PILOT_SECONDARY_MANAGER_EMAIL));
    if(!manager)throw fail('Radar restrito à zeladoria autorizada no piloto.',403);
    tenant=user.id;
   }

@@ -1,3 +1,4 @@
+import { standardMonthlyCents } from "../../lib/planPricing.js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   formatAmountLabelFromCents,
@@ -6,7 +7,7 @@ import {
   type BillingCycle,
 } from "./plansCatalog.js";
 
-/** Contas de teste do Lucas — PIX mensal de R$ 6,00. Demais clientes seguem o catálogo. */
+/** Contas de teste do Lucas — PIX mensal de R$ 6,00. Demais mensalidades seguem a data de cadastro. */
 export const CHECKOUT_TEST_EMAILS = new Set([
   "testeanual@axecloud.com",
   "vendasmercadolivrev1@gmail.com",
@@ -31,22 +32,6 @@ export function checkoutTestOverrideCents(opts: {
   return null;
 }
 
-async function loadTenantCheckoutEmail(
-  supabaseAdmin: SupabaseClient,
-  tenantId: string
-): Promise<string> {
-  const { data: profile } = await supabaseAdmin
-    .from("perfil_lider")
-    .select("email")
-    .eq("id", tenantId)
-    .maybeSingle();
-  const profileEmail = String(profile?.email || "").trim().toLowerCase();
-  if (profileEmail) return profileEmail;
-
-  const authUser = await supabaseAdmin.auth.admin.getUserById(tenantId).catch(() => null);
-  return String(authUser?.data?.user?.email || "").trim().toLowerCase();
-}
-
 /** Valor em centavos para cobrança EFI (plano Premium padrão). */
 export async function resolveTenantPremiumAmountCents(
   supabaseAdmin: SupabaseClient,
@@ -56,9 +41,13 @@ export async function resolveTenantPremiumAmountCents(
   const cycle = normalizeBillingCycle(billingCycle);
   const tid = String(tenantId || "").trim();
   if (tid && cycle === "monthly") {
-    const email = await loadTenantCheckoutEmail(supabaseAdmin, tid);
+    const { data, error } = await supabaseAdmin.auth.admin.getUserById(tid);
+    if (error || !data?.user?.created_at || data.user.id !== tid) {
+      throw Object.assign(new Error("Não foi possível verificar o cadastro da casa."), { status: 503 });
+    }
+    const { email, created_at } = data.user;
     const override = checkoutTestOverrideCents({ billingCycle: cycle, email, tenantId: tid });
-    if (override != null) return override;
+    return override ?? standardMonthlyCents(created_at);
   }
 
   return resolvePremiumBillingAmountCents(supabaseAdmin, cycle);

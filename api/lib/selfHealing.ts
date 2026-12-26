@@ -54,6 +54,29 @@ export async function diagnoseAndVerifyFailure(
   const action = String(metadata?.action || route || "").trim();
   const errorMessage = String(error_message || "").toLowerCase();
 
+  // A healthy profile is not evidence that a failed receipt decision succeeded.
+  // Check the exact receipt and payment before declaring this operation healed.
+  const receiptDecision = action.match(/\/api\/v1\/financial\/comprovantes\/([0-9a-f-]{36})\/(aprovar|rejeitar)(?:[?\s]|$)/i);
+  if (receiptDecision) {
+    if (!tenant_id) return {isHealed:false,reason:'Não foi possível identificar a casa para conferir a decisão do comprovante.'};
+    try {
+      const {data:receipt,error} = await sb.from('mensalidade_comprovante_envios')
+        .select('status,financeiro_id').eq('id',receiptDecision[1]).eq('tenant_id',tenant_id).maybeSingle();
+      if (error || !receipt) return {isHealed:false,reason:'Não foi possível verificar o resultado desta decisão de comprovante.'};
+      const expected = receiptDecision[2].toLowerCase() === 'aprovar' ? 'aceito' : 'rejeitado';
+      if (receipt.status !== expected) return {isHealed:false,reason:'A decisão do comprovante ainda não foi concluída. Confira o envio no Financeiro; a disponibilidade do sistema não confirma a baixa.'};
+      if (expected === 'aceito') {
+        const {data:payment,error:paymentError} = await sb.from('financeiro').select('status').eq('id',receipt.financeiro_id).maybeSingle();
+        if (paymentError || !payment || !['pago','paid'].includes(String(payment.status))) {
+          return {isHealed:false,reason:'O comprovante foi aceito, mas a baixa da mensalidade ainda não foi confirmada.'};
+        }
+      }
+      return {isHealed:true,reason:'A decisão deste comprovante foi concluída e seu resultado foi verificado no banco.'};
+    } catch {
+      return {isHealed:false,reason:'Falha ao conferir o resultado da decisão de comprovante.'};
+    }
+  }
+
   // 1. Falhas transitórias de infraestrutura (Gateway Timeout, 502, 504, rede, reinício de container)
   if (
     /gateway timeout|504|502|econnreset|socket hang up|timeout|docker:deploy/i.test(errorMessage) ||

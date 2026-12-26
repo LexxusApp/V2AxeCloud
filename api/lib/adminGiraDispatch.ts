@@ -39,18 +39,7 @@ const TEMPLATE_OPTIONS: Omit<AdminGiraTemplateOption, "isDefault">[] = [
     label: "Lembrete oficial da corrente (Utilidade)",
     description: "Olá + nome + quando + terreiro + gira + horário (Utilidade sem bloqueio Meta)",
   },
-  {
-    id: "lembrete_membro",
-    name: "aviso_gira_lembrete_membro_axecloud",
-    label: "Lembrete humanizado padrão",
-    description: "Olá + nome + quando + terreiro + gira + horário",
-  },
-  {
-    id: "lembrete_botoes",
-    name: "aviso_gira_lembrete_botoes_axecloud",
-    label: "Lembrete com botões interativos (Confirmar / Não poderei ir)",
-    description: "Olá + nome + quando + terreiro + gira + horário + botões de presença rápida",
-  },
+
 ];
 
 export function listAdminGiraTemplateOptions(): AdminGiraTemplateOption[] {

@@ -18,12 +18,15 @@ import {
   Building,
   Key,
   Calendar,
-  CreditCard
+  CreditCard,
+  Zap,
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { showHouseToast } from '../../lib/houseToast';
+import {normalizePixKey} from '../../lib/pixPayload';
 
 interface SacredPixConfigViewProps {
+  tenantId?: string;
   pixConfig: {
     valor_mensalidade: string;
     chave_pix: string;
@@ -47,6 +50,7 @@ interface SacredPixConfigViewProps {
 }
 
 export const SacredPixConfigView: React.FC<SacredPixConfigViewProps> = ({
+  tenantId,
   pixConfig,
   setPixConfig,
   handleSavePixConfig,
@@ -57,12 +61,14 @@ export const SacredPixConfigView: React.FC<SacredPixConfigViewProps> = ({
   const [copiedKey, setCopiedKey] = useState(false);
   const [activeTab, setActiveTab] = useState<'terminal' | 'impressao' | 'whatsapp'>('terminal');
 
-  const handleCopyKey = () => {
-    if (!pixConfig.chave_pix) return;
-    navigator.clipboard?.writeText(pixConfig.chave_pix);
-    setCopiedKey(true);
-    showHouseToast('Chave Pix copiada para a área de transferência!', 'success');
-    setTimeout(() => setCopiedKey(false), 2500);
+  // Piloto desativado
+  const handleCopyKey = async () => {
+    try {
+      await navigator.clipboard.writeText(normalizePixKey(pixConfig.chave_pix,pixConfig.tipo_chave));
+      setCopiedKey(true);
+      showHouseToast('Chave Pix copiada para a área de transferência!', 'success');
+      setTimeout(() => setCopiedKey(false), 2500);
+    } catch { showHouseToast('Não foi possível copiar. Confira a chave e a permissão do navegador.', 'error'); }
   };
 
   const keyTypeLabels: Record<string, string> = {

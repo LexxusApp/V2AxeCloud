@@ -30,7 +30,7 @@ export const WHATSAPP_TEMPLATE_DEFAULTS: Record<WhatsAppTemplateType, string> = 
   aniversario_resumo:withAutoFooter('Aniversariantes de hoje no {{nome_terreiro}}: {{aniversariantes}}. Celebre com a corrente!'),
   dados_acesso: withAutoFooter(
     'Olá, {{nome_filho}}! Sua conta no AxéCloud de {{nome_terreiro}} está ativa.\n\n' +
-      '🔐 *Seus Dados de Acesso:*\n• Login: Seu E-mail cadastrado, WhatsApp ou Registro ({{filho_login_id}})\n• Senha: {{senha_acesso}} (6 primeiros dígitos do seu CPF)\n• Entrar: {{login_url}}\n\n' +
+      '🔐 *Seus Dados de Acesso:*\n• Login: Seu E-mail cadastrado, WhatsApp ou Registro ({{filho_login_id}})\n• Senha: {{senha_acesso}}\n• Entrar: {{login_url}}\n\n' +
       'No app: giras, mensalidade, obrigações, recados e chat com a casa.\n' +
       'Guia: https://axecloud.com.br/instrucoes/membro',
   ),

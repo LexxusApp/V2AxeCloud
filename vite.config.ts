@@ -1,5 +1,5 @@
-import tailwindcss from '@tailwindcss/vite';
 import {pdfAssetsPlugin} from './scripts/vite-plugin-pdf-assets.mjs';
+import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
 import type {Plugin} from 'vite';
@@ -30,7 +30,7 @@ function stripCrossoriginFromBuiltHtml(): Plugin {
 export default defineConfig(() => {
   return {
     plugins: [
-      pdfAssetsPlugin() as import('vite').Plugin,
+      pdfAssetsPlugin(),
       react(),
       tailwindcss(),
       stripCrossoriginFromBuiltHtml(),

@@ -108,10 +108,12 @@ registerWriter('library',async(next:LocalLibrary,before:LocalLibrary,operation)=
  await refreshResource('library');
 });
 registerLoader('inventory',async()=>{
+  const balanceResponse=previewSession().tenantId==='fad75b91-d2eb-4805-b5a3-c19e8a073bed'?await request(scoped('/api/v1/consultas/stock-balances')):{data:[]};
+  const reserved=Object.fromEntries((balanceResponse.data||[]).map((row:any)=>[row.id,Number(row.reserved_milli)]));
   const [{data},metadata,movements]=await Promise.all([request(scoped('/api/inventory')),tableRows('piloto_estoque_itens','*','item_id'),tableRows('piloto_estoque_movimentos')]);
   if(!Array.isArray(data))throw new Error('Resposta do estoque inválida.');
   const meta=new Map(metadata.map(row=>[row.item_id,row]));
-  publishValue('inventory',{items:data.filter((row:any)=>!meta.get(row.id)?.arquivado).map((row:any)=>{const details=meta.get(row.id),scale=Number(details?.escala)||1;return{id:row.id,name:row.item,category:row.categoria||'Rituais',unit:details?.unidade||'un.',quantity:Math.round(Number(row.quantidade_atual)*1000/scale),minimum:Math.round(Number(row.quantidade_minima)*1000/scale),location:details?.localizacao||'',notes:details?.observacoes||''};}),movements:movements.map(row=>({id:row.id,itemId:row.item_ref,name:row.nome,unit:row.unidade,kind:row.tipo,before:Number(row.antes),after:Number(row.depois),note:row.motivo,created:row.created_at}))});
+  publishValue('inventory',{reserved,items:data.filter((row:any)=>!meta.get(row.id)?.arquivado).map((row:any)=>{const details=meta.get(row.id),scale=Number(details?.escala)||1;return{id:row.id,name:row.item,category:row.categoria||'Rituais',unit:details?.unidade||'un.',quantity:Math.round(Number(row.quantidade_atual)*1000/scale),minimum:Math.round(Number(row.quantidade_minima)*1000/scale),location:details?.localizacao||'',notes:details?.observacoes||''};}),movements:movements.map(row=>({id:row.id,itemId:row.item_ref,name:row.nome,unit:row.unidade,kind:row.tipo,before:Number(row.antes),after:Number(row.depois),note:row.motivo,created:row.created_at}))});
 });
 registerWriter('inventory',async(next:LocalInventory,before:LocalInventory)=>{
   const {row,old,removed}=singleChange(next.items,before.items),tenantId=previewSession().tenantId;

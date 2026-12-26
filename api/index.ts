@@ -1,7 +1,21 @@
+import {registerMemberEnrollmentRoutes} from './lib/memberEnrollmentRoutes.js';
+import { memberSessionMiddleware } from './lib/memberSessionMiddleware.js';
+import {registerMemberSelfRegistrationRoutes} from './lib/memberSelfRegistrationRoutes.js';
+import {memberSelfRegistrationEnabled} from '../lib/memberSelfRegistration.js';
 import {registerBirthdayRoutes} from './lib/birthdayRoutes.js';
+import {registerStudyVideoRoutes} from './lib/studyVideoRoutes.js';
+import {registerPublicContactRoutes} from "./lib/publicContactRoutes.js";
+import { browserSignedStorageUrl, normalizeLegacyProfilePhotoUrl, publicStorageUrl } from './lib/publicStorageUrl.js';
+import { registerMemberPasswordRoutes } from './lib/memberPasswordRoutes.js';
+import { registerNotificationReadRoutes } from './lib/notificationReadRoutes.js';
 import express from "express";
+import {tenantModuleAccessMiddleware,moduleAccessHandler,readModuleAccess} from './lib/tenantModuleAccess.js';
 import helmet from "helmet";
 import { createClient } from "@supabase/supabase-js";
+import {configureNightOutbound,deferNightOutbound,nightOperationMiddleware} from './lib/nightOutbound.js';
+import {registerNightModeRoutes} from './lib/nightModeRoutes.js';
+import {registerNightSender} from './lib/nightOutboundWorker.js';
+import {configureEvolutionOutboundGate} from '../src/services/evolution.service.js';
 import dotenv from "dotenv";
 import path from "path";
 import { existsSync, readFileSync } from "node:fs";
@@ -24,12 +38,6 @@ import {
   startOfDay,
 } from "date-fns";
 import { sendEvolutionTextMessage } from "../src/services/evolution.service.js";
-import {
-  dispatchZeladorWelcomeWhatsApp,
-  loadWelcomeMessageConfig,
-  normalizeBrazilMsisdn,
-  renderWelcomeMessage,
-} from "./lib/welcomeMessage.js";
 import { resolveWhatsAppTemplate } from "../src/constants/whatsappTemplates.js";
 import { permanentDeleteZeladorAccount } from "./permanentAccountDelete.js";
 import { isConsoleGlobalAdmin } from "./lib/consoleAdmin.js";
@@ -37,7 +45,7 @@ import { canReadLibraryMaterial, libraryMaterialResponse } from '../lib/libraryA
 import { resolveLibraryReader } from './lib/libraryAudienceAccess.js';
 import { registerTransactionReadRoute } from './lib/transactionReadRoute.js';
 import { registerLibraryRoutes } from './lib/libraryRoutes.js';
-import { parseWaReminderIntervalDays, userCanModifyCalendarEvent, calendarManagementContext } from "./lib/calendarAccess.js";
+import { parseWaReminderIntervalDays, userCanModifyCalendarEvent, calendarManagementContext, calendarEventTenantFilter, resolveObligationNotice } from "./lib/calendarAccess.js";
 import { registerAdminConsoleRoutes } from "./admin-console-routes.js";
 import { registerGrowthProspectingRoutes } from "./lib/growthProspecting.js";
 import { handleAuditTick } from "./lib/audit/cronTick.js";
@@ -51,7 +59,6 @@ import { handleWhatsappRoute } from "./lib/whatsappRouter.js";
 import { dispatchGiraWhatsApp, dispatchTransmissaoAviso } from "./lib/cronWhatsAppJobs.js";
 import { loadPlansCatalog, normalizePlansCatalog, savePlansCatalog } from "./lib/plansCatalog.js";
 import { countFilhosForPerfilLider } from "./lib/countFilhosForTerreiro.js";
-import { resolveFilhoRowIdForFinance } from "./lib/resolveFilhoRowIdForFinance.js";
 import { fetchFinanceiroRowsForFilho } from "./lib/fetchFinanceiroRowsForFilho.js";
 import { logEvent } from "./lib/auditLog.js";
 import { createAuditLog } from "./lib/createAuditLog.js";
@@ -69,10 +76,13 @@ import { registerEventRsvpRoutes } from "./lib/eventRsvpRoutes.js";
 import { registerEventNotificationRoutes } from "./lib/eventNotificationRoutes.js";
 import { registerGiraOperationsRoutes, newPublicToken } from "./lib/giraOperationsRoutes.js";
 import { registerEfiCheckoutRoutes } from "./lib/efiCheckoutRoutes.js";
+import { registerEfiMensalidadeRoutes } from "./lib/efiMensalidadeRoutes.js";
+import {registerMercadoPagoMonthlyRoutes} from './lib/mercadoPagoMonthlyRoutes.js';
 import { readMensalidadesForChildren, insertMensalidadesBatch, singleFlightMensalidadeSync } from "./lib/mensalidadeSyncBatch.js";
+import { cancelledMonthlyInPeriod } from "../lib/monthlyCancellation.js";
 import { monthlyAmountOnDate } from "../lib/manualFinance.js";
 import { brazilFinancialToday } from "../src/lib/financialOverview.js";
-import { registerManualFinanceRoutes } from "./lib/manualFinanceRoutes.js";
+import { canDeleteFinanceEntry, registerManualFinanceRoutes } from "./lib/manualFinanceRoutes.js";
 import { registerFinancialCaixinhaRoutes } from "./lib/financialCaixinhaRoutes.js";
 import { registerFinanceiroValidarComprovanteRoutes } from "./lib/financeiroValidarComprovanteRoutes.js";
 import { notifyMensalidadeConfirmadaWhatsApp } from "./lib/mensalidadeWhatsAppNotify.js";
@@ -82,6 +92,8 @@ import { registerFilhoHomeRoutes } from "./lib/filhoHomeRoutes.js";
 import { registerFundamentosRoutes } from "./lib/fundamentosRoutes.js";
 import { registerPreceitoRoutes } from "./lib/preceitoRoutes.js";
 import { registerAdvancedManagementRoutes } from "./lib/advancedManagementRoutes.js";
+import {registerReportRoutes} from './lib/reportRoutes.js';
+import { registerCareRoutes } from './lib/careRoutes.js';
 import { registerTerreiroServicosRoutes } from "./lib/terreiroServicosRoutes.js";
 import { registerDirectoryProfilePublicationsRoutes } from "./lib/directoryProfilePublicationsRoutes.js";
 import { registerAdminMetricsRoutes } from "./lib/adminMetricsRoutes.js";
@@ -90,6 +102,7 @@ import { registerAccountCredentialsRoutes } from "./lib/accountCredentialsRoutes
 import { registerForgotPasswordWhatsappRoutes } from "./lib/forgotPasswordWhatsappRoutes.js";
 import { registerSupportRoutes } from "./lib/supportRoutes.js";
 import { registerDashboardCoreRoutes } from "./lib/dashboardCoreRoutes.js";
+import { registerVpsInterfaceRoutes } from "./lib/vpsInterfaceRoutes.js";
 import { isAllowedCorsOrigin } from "./lib/corsOrigins.js";
 import {
   getSupabaseServerAnonKey,
@@ -99,6 +112,7 @@ import {
 } from "./lib/supabaseServerEnv.js";
 import { resolvePerfilLiderEmail } from "./lib/perfilLiderEmail.js";
 import { verifyUser as verifyUserLib } from "./lib/verifyUser.js";
+import { validatedPixConfig } from './lib/pixConfigValidation.js';
 import { delegatedAccessMiddleware } from './lib/delegatedMiddleware.js';
 import { resolveDelegatedModuleTenant } from './lib/delegatedAccess.js';
 import {
@@ -130,11 +144,11 @@ import {
   filhoLoginRateLimit,
 } from "./lib/rateLimit.js";
 import { handleFilhoLoginRoute } from "./lib/filhoLoginRoute.js";
-import { isSubscriptionAccessActive } from "./lib/subscriptionAccess.js";
+import { hasManagerSubscriptionAccess, isSubscriptionAccessActive } from "./lib/subscriptionAccess.js";
 import { handleTenantInfoRoute } from "./lib/tenantInfoRoute.js";
 import { getRuntimePublicConfig, injectRuntimeConfigHtml } from "./lib/runtimePublicConfig.js";
 import { PUBLIC_PRERENDER_PATHS } from "../src/constants/seoPublicPages.js";
-import { childEligibleForDueMonth } from "./lib/mensalidadeEligibility.js";
+import { childEligibleForDueMonth, childCanGenerateMonthly } from "./lib/mensalidadeEligibility.js";
 import { validateStrongPassword } from "../lib/passwordPolicy.js";
 import { rejectCompromisedPassword } from "./lib/pwnedPassword.js";
 import { SAFE_IMAGE_MIME_TYPES, assertSafeImageBuffer } from "./lib/imageUpload.js";
@@ -154,6 +168,7 @@ process.on('unhandledRejection', (reason, promise) => {
   console.error('[FATAL] Unhandled Rejection at:', promise, 'reason:', reason);
 });
 
+if (!process.env.ASAAS_API_KEY?.trim()) delete process.env.ASAAS_API_KEY;
 dotenv.config();
 
 const __filename = fileURLToPath(import.meta.url);
@@ -564,7 +579,7 @@ async function loadTenantChildrenForMensalidade(
 ): Promise<any[]> {
   const { data: children, error } = await supabaseAdmin
     .from("filhos_de_santo")
-    .select("id, nome, tenant_id, lider_id, created_at, data_entrada, status")
+    .select("id, nome, tenant_id, lider_id, created_at, data_entrada, status, mensalidade_isento, mensalidade_reativada_em")
     .or(
       [
         `tenant_id.eq.${tenantId}`,
@@ -719,9 +734,11 @@ async function syncMensalidadesPendentes(
   const snapshot = await readMensalidadesForChildren(supabaseAdmin, rows.map(c => String(c.id)), supportsFilhoId);
   const pendingIds = new Set<string>();
   const paidIds = new Set<string>();
+  const cancelledIds = new Set<string>();
   for (const row of snapshot) {
     const fid = deriveMensalidadeFilhoId(row);
     if (!fid) continue;
+    if (cancelledMonthlyInPeriod(row, monthStart, monthEnd)) cancelledIds.add(fid);
     if (rowIsMensalidadePendenteForDueCheck(row, supportsStatus) &&
       mensalidadeYmdDentroDoMesCalendario(mensalidadeVencimentoOuDataYmd(row), monthStart, monthEnd)) pendingIds.add(fid);
     const data = financeiroCampoParaYmdIso(row.data);
@@ -743,9 +760,9 @@ async function syncMensalidadesPendentes(
     if (stFilho === "inativo" || stFilho === "desligado" || stFilho === "falecido") continue;
 
     const fid = child.id as string;
-    if (!childEligibleForDueMonth(child, dueStr, dia)) continue;
+    if (!childCanGenerateMonthly(child, dueStr, dia)) continue;
 
-    if (pendingIds.has(String(fid).toLowerCase()) || paidIds.has(String(fid).toLowerCase())) continue;
+    if (pendingIds.has(String(fid).toLowerCase()) || paidIds.has(String(fid).toLowerCase()) || cancelledIds.has(String(fid).toLowerCase())) continue;
 
     const nome = String((child as any).nome || "Filho").trim() || "Filho";
     const insert: Record<string, unknown> = {
@@ -780,7 +797,7 @@ async function syncMensalidadesPendentes(
     const fid = deriveMensalidadeFilhoId(row);
     if (!fid) continue;
     const child = childById.get(fid);
-    if (!child) continue;
+    if (!child || child.mensalidade_isento === true) continue;
     if (childEligibleForDueMonth(child, ymd, dia)) {
       // Config Pix mudou (ex.: 150 → 200): pendências do mês acompanham o novo valor.
       const rowValor = Number((row as any).valor) || 0;
@@ -1160,6 +1177,9 @@ if (!isValidSupabaseHttpUrl(SUPABASE_URL) || !SUPABASE_SERVER_KEY) {
 }
 
 configureWhatsAppDeliveryTracking(supabaseAdmin);
+configureNightOutbound(supabaseAdmin);
+configureEvolutionOutboundGate((kind,recipient,payload)=>deferNightOutbound({kind,recipient,payload,template:String(payload.templateName||'')}));
+void import('./lib/receiptWhatsApp.js').then(({startReceiptWhatsAppWorker})=>startReceiptWhatsAppWorker(supabaseAdmin)).catch(()=>console.error('[receipt-whatsapp] não foi possível iniciar a fila'));
 startWhatsAppDeliveryWatchdog(supabaseAdmin);
 
 // Função para garantir que os buckets de storage existam
@@ -1282,6 +1302,17 @@ async function startServer() {
   console.log("[SERVER] Iniciando processo de boot...");
   const app = express();
   const PORT = Number(process.env.PORT || 3000);
+  registerNightSender('push',async job=>{
+    if(!job.payload.childId)return sendPushNotification(job.tenant_id||job.recipient,job.payload);
+    const member=await supabaseAdmin.from('filhos_de_santo').select('user_id').eq('id',job.payload.childId).maybeSingle();
+    if(member.error||!member.data?.user_id)throw Error('Destinatário do aviso indisponível');
+    const subs=await supabaseAdmin.from('push_subscriptions').select('subscription_object').eq('user_id',member.data.user_id);
+    if(subs.error)throw subs.error;
+    const {childId,...payload}=job.payload;let sent=0;
+    for(const row of subs.data||[]){await webpush.sendNotification(row.subscription_object,JSON.stringify(payload));sent++;}
+    return{messageId:'push-complete',sent};
+  });
+  app.use(nightOperationMiddleware);
 
   app.use(helmet({ contentSecurityPolicy: false, crossOriginEmbedderPolicy: false }));
 
@@ -1315,11 +1346,16 @@ async function startServer() {
         "X-Supabase-Api-Version",
         "Range",
       ],
-      exposedHeaders: ["Content-Length", "Content-Type", "Content-Range", "X-Request-Id"],
+      exposedHeaders: ["Content-Length", "Content-Type", "Content-Range", "X-Request-Id", "X-Night-Operation", "X-Night-Active"],
       maxAge: 86400,
       optionsSuccessStatus: 204,
     })
   );
+  app.use(memberSessionMiddleware(supabaseAdmin));
+  app.get('/api/v1/account/module-access',moduleAccessHandler(supabaseAdmin));
+  app.use(tenantModuleAccessMiddleware(supabaseAdmin));
+  registerVpsInterfaceRoutes(app, {port: PORT, injectHtml: injectRuntimeConfigHtml, moduleAccessState: id=>readModuleAccess(supabaseAdmin,id)});
+  app.use('/api/v1/settings/directory-profile/upload-photo', express.json({ limit: '12mb' }));
   app.use(express.json({ limit: '10mb', verify: captureWebhookRawBody }));
 
   // Fase 3 — Cache-Control HTTP: padrão seguro; rotas de leitura estável sobrescrevem antes do res.json.
@@ -1337,6 +1373,7 @@ async function startServer() {
 
   app.use(createFeatureFailureMiddleware(supabaseAdmin));
   app.use(delegatedAccessMiddleware(supabaseAdmin));
+  registerNightModeRoutes(app,supabaseAdmin);
   registerFeatureFailureRoutes(app, {
     supabaseAdmin,
     verifyUser: (token) => verifyUserLib(supabaseAdmin, token),
@@ -1378,15 +1415,8 @@ async function startServer() {
       const ok = await assertUserCanAccessTenant(supabaseAdmin, user, String(tenantId));
       if (!ok) return res.status(403).json({ error: "Acesso negado" });
 
-      const metaRole = String(user.user_metadata?.role || '').toLowerCase();
-      const { data: filhoRow } = await supabaseAdmin
-        .from('filhos_de_santo')
-        .select('id')
-        .eq('user_id', userId)
-        .maybeSingle();
-      if (metaRole !== 'filho' && !filhoRow) {
-        return res.status(403).json({ error: 'Apenas filhos de santo podem ativar notificações push.' });
-      }
+      // A inscrição pertence ao usuário autenticado e exige acesso à casa acima.
+      // Zeladores também recebem push (sendPushToZelador), sem precisar de vínculo como filho.
 
       const { error } = await supabaseAdmin
         .from('push_subscriptions')
@@ -1429,7 +1459,16 @@ async function startServer() {
     const user = await requireAuthOrRespond(supabaseAdmin, req, res);
     if (!user) return;
     try {
-      const { childId, title, body, url } = req.body || {};
+      const input = req.body || {};
+      const obligationId = input.obligationId;
+      if (obligationId !== undefined && (typeof obligationId !== "string" || !isValidUuid(obligationId))) {
+        return res.status(400).json({ error: "Compromisso inválido." });
+      }
+      const notice = obligationId === undefined
+        ? null
+        : await resolveObligationNotice(supabaseAdmin, user, obligationId, normalizeQueryTenantId(input.tenantId));
+      if (obligationId !== undefined && !notice) return res.status(403).json({ error: "Sem permissão para avisar sobre este compromisso." });
+      const { childId, title, body, url } = notice || input;
       if (!childId) return res.status(400).json({ error: "childId é obrigatório" });
 
       const { data: filho, error: filhoErr } = await supabaseAdmin
@@ -1440,6 +1479,9 @@ async function startServer() {
       if (filhoErr || !filho) return res.status(404).json({ error: "Filho não encontrado" });
 
       const houseRef = String(filho.tenant_id || filho.lider_id || "");
+      if (notice && await resolveLeaderId(houseRef) !== notice.house) {
+        return res.status(403).json({ error: "O membro não pertence à casa do compromisso." });
+      }
       const okHouse = await assertZeladorTenantAccess(
         supabaseAdmin,
         resolveLeaderId,
@@ -1458,6 +1500,8 @@ async function startServer() {
         .eq("user_id", filho.user_id);
       if (subErr) throw subErr;
 
+      const deferred=await deferNightOutbound({kind:'push',recipient:houseRef,payload:{childId:filho.id,title:String(title||'AxéCloud'),body:String(body||''),url:String(url||'/')},source:'push',tracking:{tenantId:houseRef,metadata:{filhoId:filho.id}}},supabaseAdmin);
+      if(deferred)return res.json({success:true,sent:0,queued:true});
       const payload = JSON.stringify({
         title: String(title || "AxéCloud"),
         body: String(body || ""),
@@ -1492,7 +1536,9 @@ async function startServer() {
   async function sendPushNotification(
     tenantId: string,
     payload: { title: string; body: string; url: string }
-  ): Promise<{ sent: number; targets: number }> {
+  ): Promise<{ sent: number; targets: number;queued?:boolean;nightQueueId?:string }> {
+    const deferred=await deferNightOutbound({kind:'push',recipient:tenantId,payload,source:'push',tracking:{tenantId}},supabaseAdmin);
+    if(deferred)return{sent:0,targets:0,queued:true,nightQueueId:deferred.nightQueueId};
     try {
       const resolvedTenant = await resolveLeaderId(tenantId);
       const { data: filhos, error: filhosErr } = await supabaseAdmin
@@ -1791,7 +1837,7 @@ async function startServer() {
           console.warn("[store products] signed image url:", signErr.message || signErr);
           return "";
         }
-        return signed?.signedUrl || "";
+        return signed?.signedUrl ? browserSignedStorageUrl(signed.signedUrl, getRuntimePublicConfig().supabaseUrl) : "";
       };
 
       const { data, error } = await supabaseAdmin
@@ -2107,7 +2153,7 @@ async function startServer() {
         }
         data.cidade = detectedCity;
       }
-      res.setHeader("Cache-Control", "private, max-age=60, stale-while-revalidate=300");
+      res.setHeader("Cache-Control", "private, no-store");
       res.json({ data });
     } catch (err: any) {
       console.error("[SERVER] Erro ao buscar pix config:", err.message || err);
@@ -2127,13 +2173,9 @@ async function startServer() {
       if (!ok) return res.status(403).json({ error: "Acesso negado" });
 
       const resolvedId = await resolveLeaderId(terreiro_id);
-      const configData: any = { terreiro_id: resolvedId, chave_pix, tipo_chave, nome_beneficiario };
-      if (valor_mensalidade !== undefined) configData.valor_mensalidade = parseFloat(valor_mensalidade) || 0;
-      if (dia_vencimento !== undefined) {
-        const dia = parseInt(dia_vencimento);
-        if (dia >= 1 && dia <= 31) configData.dia_vencimento = dia;
-      }
-      if (mensalidade_ativa !== undefined) configData.mensalidade_ativa = mensalidade_ativa !== false;
+      let configData: Record<string, unknown>;
+      try { configData = { terreiro_id: resolvedId, ...validatedPixConfig(req.body || {}) }; }
+      catch (error) { return res.status(400).json({ error: (error as Error).message }); }
 
       const sanitizedConfigData = sanitizePixConfigData(configData);
       const { data: existing } = await supabaseAdmin
@@ -2509,28 +2551,29 @@ async function startServer() {
   app.post("/api/v1/library/comment-notify", async (req, res) => {
     const user = await requireAuthOrRespond(supabaseAdmin, req, res);
     if (!user) return;
-
-    const role = String(user.user_metadata?.role || "").toLowerCase();
-    if (role !== "filho") {
-      return res.status(403).json({ error: "Apenas filhos podem enviar esta notificação" });
-    }
-
-    const { tenantId, mensagem, link } = req.body || {};
+    const { tenantId, mensagem } = req.body || {};
     const tid = normalizeQueryTenantId(tenantId);
-    if (!tid || !mensagem) {
+    if (!isValidUuid(tid) || typeof mensagem !== "string" || !mensagem.trim()) {
       return res.status(400).json({ error: "tenantId e mensagem são obrigatórios" });
     }
-
-    const ok = await assertUserCanAccessTenant(supabaseAdmin, user, tid);
-    if (!ok) return res.status(403).json({ error: "Acesso negado" });
-
     try {
+      const house = await resolveLeaderId(tid);
+      const { data: members, error: memberError } = await supabaseAdmin
+        .from("filhos_de_santo")
+        .select("tenant_id, lider_id, status")
+        .eq("user_id", user.id)
+        .or(calendarEventTenantFilter([tid, house]));
+      if (memberError) throw memberError;
+      const active = (members || []).some(member =>
+        [tid, house].includes(String(member.tenant_id || member.lider_id)) &&
+        ["ativo", "active"].includes(String(member.status || "").trim().toLowerCase())
+      );
+      if (!active) return res.status(403).json({ error: "Acesso negado" });
       const { error } = await supabaseAdmin.from("notificacoes").insert([
         {
-          tenant_id: tid,
+          tenant_id: house,
           tipo: "biblioteca_duvida",
           mensagem: String(mensagem).slice(0, 500),
-          link: String(link || "library"),
           lida: false,
         },
       ]);
@@ -2564,7 +2607,7 @@ async function startServer() {
         .order("created_at", { ascending: false });
       if (mediaError) throw mediaError;
 
-      const enrichedMedia = await enrichGalleryMediaRows(supabaseAdmin, media || []);
+      const enrichedMedia = await enrichGalleryMediaRows(supabaseAdmin, media || [], access.user.id);
       const usedBytes = enrichedMedia.reduce((acc: number, item: any) => acc + Number(item.size_bytes || 0), 0);
       res.json({
         albums: (albums || []).map((album: any) => ({
@@ -2902,17 +2945,11 @@ async function startServer() {
       if (findError) throw findError;
       if (!row) return res.status(404).json({ error: "Lembrança não encontrada" });
 
-      const nextLikes = Number(row.likes_count || 0) + 1;
-      const { data: updated, error: updateError } = await supabaseAdmin
-        .from("gallery_media")
-        .update({ likes_count: nextLikes })
-        .eq("id", mediaId)
-        .eq("tenant_id", tenantId)
-        .select("*")
-        .single();
+      const { data: updated, error: updateError } = await supabaseAdmin.rpc('toggle_gallery_reaction', {
+        p_media: mediaId, p_tenant: tenantId, p_user: access.user.id,
+      });
       if (updateError) throw updateError;
-
-      const [enriched] = await enrichGalleryMediaRows(supabaseAdmin, [updated]);
+      const [enriched] = await enrichGalleryMediaRows(supabaseAdmin, [updated], access.user.id);
       res.json({ media: enriched });
     } catch (error: any) {
       console.error("[SERVER] Erro ao registrar Axé na galeria:", error.message || error);
@@ -3087,50 +3124,7 @@ async function startServer() {
 
       if (profileError) console.error("Error updating profile info:", profileError);
 
-      // 4. Boas-vindas via WhatsApp (instância do console admin) — não bloqueia a resposta.
-      let welcomeStatus: "skipped" | "queued" | "no-phone" | "disabled" = "skipped";
-      try {
-        const cfg = await loadWelcomeMessageConfig(supabaseAdmin);
-        if (!cfg.enabled) {
-          welcomeStatus = "disabled";
-        } else {
-          const msisdn = normalizeBrazilMsisdn(whatsapp || "");
-          if (!msisdn) {
-            welcomeStatus = "no-phone";
-            console.log("[ADMIN] Welcome WhatsApp: número do zelador ausente/inválido — pulado.");
-          } else {
-            const text = renderWelcomeMessage(cfg.template, {
-              nome_terreiro,
-              nome_zelador,
-              email,
-              senha: password,
-              site: cfg.loginUrl,
-              assinatura: cfg.signature,
-            });
-            welcomeStatus = "queued";
-            void dispatchZeladorWelcomeWhatsApp({
-              msisdn,
-              freeText: text,
-              nome_zelador,
-              nome_terreiro,
-              email,
-              senha: password,
-              site: cfg.loginUrl,
-            })
-              .then((r) =>
-                console.log(
-                  `[ADMIN] Welcome WhatsApp (${r.channel}) → ${msisdn}`,
-                  r?.messageId || ""
-                )
-              )
-              .catch((err) =>
-                console.error(`[ADMIN] Welcome WhatsApp falhou (${msisdn}):`, err?.message || err)
-              );
-          }
-        }
-      } catch (welErr: any) {
-        console.error("[ADMIN] Welcome WhatsApp setup error:", welErr?.message || welErr);
-      }
+      const welcomeStatus = "disabled" as const;
 
       void logEvent(supabaseAdmin, {
         eventType: "tenant.created",
@@ -3188,6 +3182,7 @@ async function startServer() {
         return res.status(400).json({ error: "Imagem maior que 5 MB." });
       }
 
+      const publicUrl = publicStorageUrl(getRuntimePublicConfig().supabaseUrl, "perfil_fotos", safeName);
       const { error: uploadError } = await supabaseAdmin.storage
         .from("perfil_fotos")
         .upload(safeName, buffer, {
@@ -3196,10 +3191,6 @@ async function startServer() {
         });
 
       if (uploadError) throw uploadError;
-
-      const {
-        data: { publicUrl },
-      } = supabaseAdmin.storage.from("perfil_fotos").getPublicUrl(safeName);
 
       res.json({ publicUrl });
     } catch (error: unknown) {
@@ -3219,9 +3210,10 @@ async function startServer() {
       const filhoSelf = await resolveAuthenticatedFilho(supabaseAdmin, user.id);
       if (filhoSelf) return res.status(403).json({ error: "Acesso negado" });
 
-      const photoUrl = String(req.body?.photoUrl || "").trim();
+      let photoUrl: string;
       let parsed: URL;
       try {
+        photoUrl = normalizeLegacyProfilePhotoUrl(String(req.body?.photoUrl || "").trim(), getRuntimePublicConfig().supabaseUrl);
         parsed = new URL(photoUrl);
       } catch {
         return res.status(400).json({ error: "URL da foto inválida." });
@@ -3316,7 +3308,9 @@ async function startServer() {
         nome_terreiro: profile?.nome_terreiro || 'Meu Terreiro',
         cargo: profile?.cargo || 'Zelador',
         zelador: profile?.zelador || profile?.cargo || null,
-        foto_url: profile?.foto_url || null,
+        foto_url: profile?.foto_url
+          ? normalizeLegacyProfilePhotoUrl(String(profile.foto_url), getRuntimePublicConfig().supabaseUrl)
+          : null,
         updated_at: new Date().toISOString()
       };
 
@@ -3522,12 +3516,6 @@ async function startServer() {
     void handleTenantInfoRoute(req as Parameters<typeof handleTenantInfoRoute>[0], res);
   });
 
-  // O piloto público é roteado pelo edge. A origem responde a chamadas legadas.
-  app.all(["/api/pilot/*", "/api/pilot"], (_req, res) => {
-    res.setHeader("Cache-Control", "no-store");
-    res.json({ enabled: false, message: "Piloto integrado ao sistema oficial." });
-  });
-
   // API Route: List Tenants (Admin only)
   app.get("/api/admin/tenants", async (req, res) => {
     try {
@@ -3537,7 +3525,7 @@ async function startServer() {
       // 1. Fetch Profiles
       const { data: profiles, error: pError } = await supabaseAdmin
         .from('perfil_lider')
-        .select('id, tenant_id, email, nome_terreiro, cargo, updated_at, is_blocked, deleted_at')
+        .select('id, tenant_id, email, nome_terreiro, cargo, updated_at, is_blocked, access_block_reason, is_admin_global, deleted_at')
         .is('deleted_at', null);
 
       if (pError) throw pError;
@@ -3576,16 +3564,21 @@ async function startServer() {
           return true;
         }) || [];
 
-      const augmentedProfiles = realTenants.map((p: { id: string; tenant_id?: string | null }) => {
+      const augmentedProfiles = await Promise.all(realTenants.map(async (p) => {
         const sub = subs?.find((s: any) => s.id === p.id);
+        const manuallyBlocked = Boolean(p.is_blocked && p.access_block_reason !== 'subscription_expired');
+        const subscriptionAllowsAccess = hasManagerSubscriptionAccess(sub);
+        const adminAllowsAccess = !manuallyBlocked && !subscriptionAllowsAccess && p.is_admin_global &&
+          (await readModuleAccess(supabaseAdmin, p.id)) === 'active';
         return {
           ...p,
+          is_blocked: manuallyBlocked || (!subscriptionAllowsAccess && !adminAllowsAccess),
           totalChildren: countFilhosForPerfilLider({ id: p.id, tenant_id: p.tenant_id }, childrenList),
           plan: sub?.plan || "premium",
           expires_at: sub?.expires_at ?? null,
           subscription_status: sub?.status ?? null,
         };
-      });
+      }));
 
       res.json({ profiles: augmentedProfiles, subs, plans });
     } catch (error: any) {
@@ -3667,14 +3660,32 @@ async function startServer() {
       let logMetadata: Record<string, unknown> = {};
 
       switch (action) {
-        case 'block':
-          await supabaseAdmin.from('perfil_lider').update({ is_blocked: true }).eq('id', targetUserId);
+        case 'block': {
+          const { error } = await supabaseAdmin.from('perfil_lider')
+            .update({ is_blocked: true, access_block_reason: 'manual', access_blocked_at: new Date().toISOString() })
+            .eq('id', targetUserId);
+          if (error) throw error;
           logDescription = `Terreiro ${targetUserId} bloqueado.`;
           break;
-        case 'unblock':
-          await supabaseAdmin.from('perfil_lider').update({ is_blocked: false }).eq('id', targetUserId);
+        }
+        case 'unblock': {
+          const { data: sub, error: subError } = await supabaseAdmin.from('subscriptions')
+            .select('plan, status, expires_at').eq('id', targetUserId).maybeSingle();
+          if (subError) throw subError;
+          if (!hasManagerSubscriptionAccess(sub)) {
+            return res.status(409).json({
+              error: 'A assinatura está vencida ou inativa. Use “Renovar +1 mês” para prorrogar o acesso.',
+              code: 'SUBSCRIPTION_REQUIRED',
+            });
+          }
+          const { data: profile, error } = await supabaseAdmin.from('perfil_lider')
+            .update({ is_blocked: false, access_block_reason: null, access_blocked_at: null })
+            .eq('id', targetUserId).is('deleted_at', null).select('id').maybeSingle();
+          if (error) throw error;
+          if (!profile) return res.status(404).json({ error: 'Terreiro não encontrado.' });
           logDescription = `Terreiro ${targetUserId} desbloqueado.`;
           break;
+        }
         case 'delete':
           await supabaseAdmin.from('perfil_lider').update({ deleted_at: new Date().toISOString() }).eq('id', targetUserId);
           logDescription = `Terreiro ${targetUserId} marcado como excluído (soft delete).`;
@@ -3717,27 +3728,38 @@ async function startServer() {
           if (!amount || !unit) {
             return res.status(400).json({ error: "Quantidade e unidade são obrigatórios para renovação" });
           }
-          const { data: currentSub } = await supabaseAdmin
+          const { data: currentSub, error: currentSubError } = await supabaseAdmin
             .from('subscriptions')
             .select('expires_at')
             .eq('id', targetUserId)
             .maybeSingle();
+          if (currentSubError) throw currentSubError;
+          const quantity = Number(amount);
+          if (!Number.isSafeInteger(quantity) || quantity <= 0) {
+            return res.status(400).json({ error: "Informe uma quantidade inteira e positiva." });
+          }
           let baseDate = new Date();
           if (currentSub?.expires_at && new Date(String((currentSub as any).expires_at)) > new Date()) {
             baseDate = new Date(String((currentSub as any).expires_at));
           }
           if (unit === 'days') {
-            baseDate.setDate(baseDate.getDate() + parseInt(String(amount), 10));
+            baseDate.setDate(baseDate.getDate() + quantity);
           } else if (unit === 'months') {
-            baseDate.setMonth(baseDate.getMonth() + parseInt(String(amount), 10));
+            baseDate.setMonth(baseDate.getMonth() + quantity);
           } else {
             return res.status(400).json({ error: "Unidade inválida (days ou months)" });
           }
-          await supabaseAdmin.from('subscriptions').upsert({
+          const { error: renewalError } = await supabaseAdmin.from('subscriptions').upsert({
             id: targetUserId,
             expires_at: baseDate.toISOString(),
             status: 'active',
           }, { onConflict: 'id' });
+          if (renewalError) throw renewalError;
+          // Remove the expired-subscription flag while preserving any separate manual block.
+          const { error: releaseError } = await supabaseAdmin.from('perfil_lider')
+            .update({ is_blocked: false, access_block_reason: null, access_blocked_at: null })
+            .eq('id', targetUserId).eq('access_block_reason', 'subscription_expired').is('deleted_at', null);
+          if (releaseError) throw releaseError;
           logDescription = `Assinatura renovada (+${amount} ${unit}) até ${baseDate.toISOString().split("T")[0]}.`;
           logMetadata = { amount, unit, newExpiresAt: baseDate.toISOString() };
           break;
@@ -3780,6 +3802,7 @@ async function startServer() {
   registerAuthAuditRoutes(app, { supabaseAdmin, verifyUser });
   registerAccountCredentialsRoutes(app, { supabaseAdmin });
   registerSupportRoutes(app, { supabaseAdmin });
+  registerPublicContactRoutes(app);
   registerDashboardCoreRoutes(app, supabaseAdmin);
   registerForgotPasswordWhatsappRoutes(app, { supabaseAdmin });
 
@@ -3810,6 +3833,8 @@ async function startServer() {
   registerEventRsvpRoutes(app, { supabaseAdmin });
   registerGiraOperationsRoutes(app, { supabaseAdmin, resolveLeaderId });
   registerEfiCheckoutRoutes(app, { supabaseAdmin });
+  registerEfiMensalidadeRoutes(app, { supabaseAdmin, resolveLeaderId });
+  registerMercadoPagoMonthlyRoutes(app, supabaseAdmin);
   registerFinancialCaixinhaRoutes(app, { supabaseAdmin, resolveLeaderId });
   registerFinanceiroValidarComprovanteRoutes(app, {
     supabaseAdmin,
@@ -3821,9 +3846,12 @@ async function startServer() {
   registerCantinaRoutes(app, { supabaseAdmin, resolveLeaderId });
   registerFilhoHomeRoutes(app, { supabaseAdmin });
   registerBirthdayRoutes(app, supabaseAdmin);
+  registerStudyVideoRoutes(app, {supabaseAdmin});
   registerFundamentosRoutes(app, { supabaseAdmin });
   registerPreceitoRoutes(app, { supabaseAdmin });
   registerAdvancedManagementRoutes(app, { supabaseAdmin });
+  registerCareRoutes(app, { supabaseAdmin });
+  registerReportRoutes(app,{supabaseAdmin});
   registerTerreiroServicosRoutes(app, { supabaseAdmin, resolveLeaderId });
   registerDirectoryProfilePublicationsRoutes(app, { supabaseAdmin, resolveLeaderId });
   registerAdminMetricsRoutes(app, { supabaseAdmin });
@@ -3928,6 +3956,9 @@ async function startServer() {
     }
   });
 
+  registerMemberPasswordRoutes(app, supabaseAdmin);
+  registerMemberSelfRegistrationRoutes(app, supabaseAdmin);
+
   // API Route: Update Single Child (Bypasses RLS — somente zelador)
   app.put("/api/children/:id", async (req, res) => {
     const childId = req.params.id;
@@ -3949,6 +3980,21 @@ async function startServer() {
       return res.status(400).json({ error: "Nenhum campo válido para atualizar" });
     }
 
+    if (updateData.email) {
+      const checkEmail = String(updateData.email).trim().toLowerCase();
+      const { data: leaderConflict } = await supabaseAdmin
+        .from("perfil_lider")
+        .select("id")
+        .ilike("email", checkEmail)
+        .maybeSingle();
+
+      if (leaderConflict) {
+        return res.status(400).json({
+          error: "Este e-mail pertence a uma conta de zelador(a) e não pode ser cadastrado como membro.",
+        });
+      }
+    }
+
     try {
       const tenantId = await resolveFinanceiroTenantScope(
         supabaseAdmin,
@@ -3961,7 +4007,7 @@ async function startServer() {
       const zeladorOk = await assertZeladorOrGlobalAdmin(supabaseAdmin, user, tenantId);
       if (!zeladorOk) return res.status(403).json({ error: "Acesso negado" });
 
-      let query = supabaseAdmin.from('filhos_de_santo').select('id').eq('id', childId);
+      let query = supabaseAdmin.from('filhos_de_santo').select('id,user_id,mensalidade_isento').eq('id', childId);
       if (tenantId) {
          query = query.or(`tenant_id.eq.${tenantId},lider_id.eq.${tenantId}`);
       } else {
@@ -3971,6 +4017,10 @@ async function startServer() {
 
       if (verifyError || !existingChild) {
         return res.status(404).json({ error: "Filho não encontrado ou acesso negado" });
+      }
+
+      if (typeof updateData.mensalidade_isento === 'boolean' && updateData.mensalidade_isento !== existingChild.mensalidade_isento && existingChild.user_id === userId && userId !== tenantId) {
+        return res.status(403).json({error:'A isenção da própria mensalidade deve ser definida pelo titular da casa.'});
       }
 
       const { data, error } = await supabaseAdmin
@@ -4024,11 +4074,13 @@ async function startServer() {
         return res.status(404).json({ error: "Filho não encontrado ou acesso negado" });
       }
 
-      const { error } = await supabaseAdmin.from("filhos_de_santo").delete().eq("id", childId);
+      const { data: deletedChild, error } = await supabaseAdmin.rpc("delete_member_preserving_history", { p_child: childId, p_tenant: tenantId });
       if (error) {
         console.error("[SERVER] Error deleting child:", error);
         return res.status(500).json({ error: "Erro ao excluir filho de santo" });
       }
+
+      if (!deletedChild?.success) return res.status(404).json({ error: "Membro não encontrado nesta casa." });
 
       res.setHeader("Cache-Control", "no-store");
       res.json({ success: true });
@@ -4081,85 +4133,7 @@ async function startServer() {
     }
   });
 
-  // API Route: Add Child (Bypasses RLS)
-  app.post("/api/children", async (req, res) => {
-    const { userId, tenantId: tenantIdFromBody, childData } = req.body;
-
-    try {
-      const user = await requireApiUser(supabaseAdmin, req, res);
-      if (!user) return;
-      if (user.id !== userId) {
-        return res.status(403).json({ error: "Operação proibida" });
-      }
-
-      // Resolve the caller's actual house and live member-module grant. A
-      // delegated member does not have (or need) an owner profile of their own.
-      const ownScope=await resolveTenantAccessForUserLib(supabaseAdmin,user.id,user.email);
-      const delegatedTenant=await resolveDelegatedModuleTenant(supabaseAdmin,user.id,'members','gerenciar');
-      const tenantId=delegatedTenant===user.id?ownScope.tenantId:delegatedTenant;
-      if (!tenantId) return res.status(403).json({ error: "Tenant não configurado" });
-
-      const zeladorOk = await assertZeladorOrGlobalAdmin(supabaseAdmin, user, String(tenantId));
-      if (!zeladorOk) return res.status(403).json({ error: "Acesso negado" });
-
-      let allowed: Record<string, unknown>;
-      try {
-        allowed = normalizeChildPayload((childData || {}) as Record<string, unknown>);
-      } catch (payloadErr: any) {
-        const status = Number(payloadErr?.statusCode) || 400;
-        return res.status(status).json({
-          error: safeErrorMessage(payloadErr, "Dados do filho inválidos."),
-        });
-      }
-      const dataToInsert: Record<string, unknown> = {
-        ...allowed,
-        lider_id: await resolveLeaderId(tenantId),
-        tenant_id: tenantId,
-      };
-
-      if (dataToInsert.data_nascimento === "") dataToInsert.data_nascimento = null;
-      if (dataToInsert.data_entrada === "") dataToInsert.data_entrada = null;
-      const presetId = String(childData?.id || "").trim();
-      if (presetId && isValidUuid(presetId)) dataToInsert.id = presetId;
-      
-      const { data, error } = await supabaseAdmin
-        .from('filhos_de_santo')
-        .insert([dataToInsert])
-        .select()
-        .single();
-
-      if (error) {
-        console.error(`[SERVER] Insert error:`, error);
-        throw error;
-      }
-      
-      console.log(`[SERVER] POST /api/children success. Inserted child ID: ${data.id}`);
-
-      const phone = String(data.whatsapp_phone || "").replace(/\D/g, "");
-      if (phone.length >= 10) {
-        void sendWhatsAppForTenant(supabaseAdmin, {
-          tenantId,
-          actorUserId:user.id,
-          tipo: "dados_acesso",
-          filhoId: String(data.id),
-          variables: {
-            nome_filho: String(data.nome || ""),
-            nome_sistema: "AxéCloud",
-          },
-        }).catch((err) =>
-          console.error(
-            "[DADOS-ACESSO WA] após cadastrar filho:",
-            err instanceof Error ? err.message : err
-          )
-        );
-      }
-
-      res.json({ success: true, data });
-    } catch (error: any) {
-      console.error("[SERVER] Erro ao adicionar filho:", error);
-      res.status(500).json({ error: safeErrorMessage(error) });
-    }
-  });
+  registerMemberEnrollmentRoutes(app, supabaseAdmin);
 
   // API Route: Get Events (Bypasses RLS)
   app.get("/api/events", async (req, res) => {
@@ -4196,7 +4170,7 @@ async function startServer() {
       const user = await requireApiUser(supabaseAdmin, req, res);
       if (!user) return;
 
-      const context=await calendarManagementContext(supabaseAdmin,user);
+      const context=await calendarManagementContext(supabaseAdmin,user,String(req.body?.tenant_id||req.body?.tenantId||''));
       if('error' in context)return res.status(context.status).json({error:context.error});
       const {tenantId:tenant_id,isGlobalAdmin}=context;
 
@@ -4315,11 +4289,7 @@ async function startServer() {
       const user = await requireApiUser(supabaseAdmin, req, res);
       if (!user) return;
 
-      const context=await calendarManagementContext(supabaseAdmin,user);
-      if('error' in context)return res.status(context.status).json({error:context.error});
-      const {tenantId:tenant_id,isGlobalAdmin}=context;
-
-      const access = await userCanModifyCalendarEvent(supabaseAdmin, user, req.params.id);
+      const access = await userCanModifyCalendarEvent(supabaseAdmin, user, req.params.id, String(req.body?.tenantId || req.body?.tenant_id || req.query.tenantId || req.query.tenant_id || '').trim() || undefined);
       if (access.notFound) {
         return res.status(404).json({ error: "Evento não encontrado." });
       }
@@ -4327,10 +4297,15 @@ async function startServer() {
         return res.status(403).json({ error: "Acesso negado" });
       }
 
+      const context=await calendarManagementContext(supabaseAdmin,user,access.tenantId);
+      if('error' in context)return res.status(context.status).json({error:context.error});
+      const {tenantId:tenant_id}=context;
+
       const { data: existing, error: fetchErr } = await supabaseAdmin
         .from('calendario_axe')
-        .select('id, senhas_ativas, senhas_public_token, checkin_qr_token, evento_publico, evento_public_token')
+        .select('id, tenant_id, lider_id, senhas_ativas, senhas_public_token, checkin_qr_token, evento_publico, evento_public_token')
         .eq('id', req.params.id)
+        .or(calendarEventTenantFilter(access.scopeIds||[]))
         .maybeSingle();
       if (fetchErr) throw fetchErr;
       if (!existing) {
@@ -4396,6 +4371,7 @@ async function startServer() {
         .from('calendario_axe')
         .update(patch)
         .eq('id', req.params.id)
+        .or(calendarEventTenantFilter(access.scopeIds||[]))
         .select()
         .single();
 
@@ -4421,11 +4397,7 @@ async function startServer() {
       const user = await requireApiUser(supabaseAdmin, req, res);
       if (!user) return;
 
-      const context=await calendarManagementContext(supabaseAdmin,user);
-      if('error' in context)return res.status(context.status).json({error:context.error});
-      const {tenantId:tenant_id,isGlobalAdmin}=context;
-
-      const access = await userCanModifyCalendarEvent(supabaseAdmin, user, req.params.id);
+      const access = await userCanModifyCalendarEvent(supabaseAdmin, user, req.params.id, String(req.body?.tenantId || req.body?.tenant_id || req.query.tenantId || req.query.tenant_id || '').trim() || undefined);
       if (access.notFound) {
         return res.status(404).json({ error: "Evento não encontrado." });
       }
@@ -4433,10 +4405,14 @@ async function startServer() {
         return res.status(403).json({ error: "Acesso negado" });
       }
 
+      const context=await calendarManagementContext(supabaseAdmin,user,access.tenantId);
+      if('error' in context)return res.status(context.status).json({error:context.error});
+
       const { error } = await supabaseAdmin
         .from('calendario_axe')
         .delete()
-        .eq('id', req.params.id);
+        .eq('id', req.params.id)
+        .or(calendarEventTenantFilter(access.scopeIds||[]));
 
       if (error) throw error;
       res.json({ success: true });
@@ -4552,39 +4528,6 @@ async function startServer() {
     return code === "23503" || /foreign key|violates foreign key constraint/i.test(msg);
   }
 
-  /** Líder do terreiro ou filho dono do lançamento (mensalidade / filho_id). */
-  async function userMayDeleteFinanceiroRow(user: { id: string; user_metadata?: Record<string, unknown> }, row: any) {
-    const role = String(user.user_metadata?.role || "").toLowerCase();
-    if (role === "filho") {
-      const fid = await resolveFilhoRowIdForFinance(supabaseAdmin, {
-        jwtUserId: user.id,
-        jwtEmail: String((user as { email?: string | null }).email || "").trim().toLowerCase(),
-      });
-      if (!fid) return false;
-      if (row.filho_id === fid) return true;
-      const m = String(row.descricao || "").match(/\(ID:([^)]+)\)/);
-      return !!(m && m[1] === fid);
-    }
-    const { data: profile } = await supabaseAdmin
-      .from("perfil_lider")
-      .select("id, tenant_id")
-      .eq("id", user.id)
-      .maybeSingle();
-    if (!profile) return false;
-    const house = profile.tenant_id || profile.id;
-    const resolvedHouse = await resolveLeaderId(String(house));
-    const candidates = new Set(
-      [user.id, profile.id, profile.tenant_id, house, resolvedHouse].filter((x) => typeof x === "string" && x.length > 0)
-    );
-    for (const k of candidates) {
-      if (row.lider_id === k || row.tenant_id === k) return true;
-    }
-    if (row.tenant_id) {
-      const r = await resolveLeaderId(String(row.tenant_id));
-      if (candidates.has(r)) return true;
-    }
-    return false;
-  }
 
   // API Route: Delete financeiro row (service role — o cliente não tem DELETE via RLS)
   app.delete("/api/transactions/:id", async (req, res) => {
@@ -4600,7 +4543,7 @@ async function startServer() {
         .maybeSingle();
       if (fetchErr) throw fetchErr;
       if (!row) return res.status(404).json({ error: "Lançamento não encontrado" });
-      const allowed = await userMayDeleteFinanceiroRow(user, row);
+      const allowed = await canDeleteFinanceEntry(supabaseAdmin, user.id, row, normalizeQueryTenantId(req.query.tenantId));
       if (!allowed) return res.status(403).json({ error: "Sem permissão para excluir este lançamento" });
 
       const { data: linkedOrder, error: linkError } = await supabaseAdmin.from('pedidos').select('id').eq('financeiro_id', id).maybeSingle();
@@ -4658,6 +4601,8 @@ async function startServer() {
     }
   });
 
+  registerNotificationReadRoutes(app, supabaseAdmin);
+
   // API Route: Get Notifications (protegido)
   app.get("/api/notifications", async (req, res) => {
     const access = await requireTenantReadAccess(supabaseAdmin, req, res, req.query.tenantId);
@@ -4667,14 +4612,10 @@ async function startServer() {
     }
     const { tipo, lida, limit } = req.query;
     try {
-      const { data: profile, error: profileError } = await supabaseAdmin.from("perfil_lider")
-        .select("id,tenant_id").eq("id", await resolveLeaderId(access.tenantId)).maybeSingle();
-      if (profileError) throw profileError;
-      const refs = [...new Set([access.tenantId, profile?.id, profile?.tenant_id].filter(Boolean))];
       let query = supabaseAdmin
         .from("notificacoes")
         .select("*")
-        .in("tenant_id", refs)
+        .eq("tenant_id", access.tenantId)
         .order("created_at", { ascending: false });
       if (tipo) query = query.eq("tipo", tipo as string);
       if (lida !== undefined) query = query.eq("lida", lida === "true");
@@ -4919,7 +4860,7 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, "0.0.0.0", () => {
+  app.listen(PORT, process.env.API_LISTEN_HOST || "0.0.0.0", () => {
     console.log(`Server running on http://localhost:${PORT}`);
     
     // Garantir buckets e esquema após o início para não bloquear o boot

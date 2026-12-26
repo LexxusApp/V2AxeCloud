@@ -83,12 +83,21 @@ export const authRateLimit = createRateLimit({
   message: { error: "Muitas tentativas. Aguarde alguns minutos." },
 });
 
-export const filhoLoginRateLimit = createRateLimit({
+const memberLoginLimiter = createRateLimit({
   windowMs: 15 * 60 * 1000,
   max: 8,
   keyPrefix: "filho",
   message: { error: "Muitas tentativas de login. Aguarde alguns minutos." },
 });
+
+// Both the Express router and the standalone login handler enforce this guard.
+// A request reaching both layers must consume exactly one attempt.
+const checkedMemberLogins = new WeakSet<Request>();
+export function filhoLoginRateLimit(req: Request, res: Response, next: NextFunction) {
+  if (checkedMemberLogins.has(req)) return next();
+  checkedMemberLogins.add(req);
+  return memberLoginLimiter(req, res, next);
+}
 
 export const checkoutRateLimit = createRateLimit({
   windowMs: 10 * 60 * 1000,

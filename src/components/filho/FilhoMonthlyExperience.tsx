@@ -31,6 +31,7 @@ type MonthlyItem = {
 };
 
 type Props = {
+  onlinePayment?: boolean;
   selectedReceiptId?: string;
   onSelectReceiptId?: (id:string)=>void;
   onRequestReceipt?: (id:string)=>void;
@@ -88,6 +89,7 @@ function isDateOverdue(dateStr?: string) {
 }
 
 export default function FilhoMonthlyExperience({
+  onlinePayment=false,
   selectedReceiptId, onSelectReceiptId, onRequestReceipt, receiptOpenIds=[],
   active,
   pending,
@@ -204,7 +206,7 @@ export default function FilhoMonthlyExperience({
                           disabled={pixUnavailable}
                           className="inline-flex items-center gap-1.5 rounded-lg bg-amber-400 px-3.5 py-2 text-xs font-black text-[#080A0D] hover:bg-amber-300 transition shadow-xs"
                         >
-                          <QrCode className="h-3.5 w-3.5" /> Pagar PIX
+                          <QrCode className="h-3.5 w-3.5" /> {onlinePayment?'Pagar com Pix ou cartão':'Pagar PIX'}
                         </button>
                         {receiptOpenIds.includes(item.id)?<span className="text-xs font-bold text-amber-900">Em análise pelo zelador</span>:<button type="button" disabled={uploading} className="min-h-11 rounded-lg border border-[#B9AD95] bg-white px-3 py-2 text-xs font-bold text-[#17251D]" onClick={()=>onRequestReceipt?.(item.id)}>Enviar comprovante</button>}
                       </div>
@@ -216,30 +218,7 @@ export default function FilhoMonthlyExperience({
 
             {isPending ? (
               <>
-                {needsFullCpf ? (
-                  <div className="filho-wallet-cpf-gate">
-                    <p>
-                      Você pode completar seu CPF para facilitar a conferência. Isso não impede o envio do comprovante. A senha de
-                      login continua sendo só os 6 primeiros.
-                    </p>
-                    <div className="filho-wallet-cpf-gate__row">
-                      <input
-                        type="text"
-                        inputMode="numeric"
-                        maxLength={11}
-                        value={cpfDraft}
-                        onChange={(event) => onCpfDraftChange(event.target.value.replace(/\D/g, '').slice(0, 11))}
-                        placeholder="CPF completo"
-                        aria-label="CPF completo"
-                      />
-                      <button type="button" disabled={cpfSaving || cpfDraft.length !== 11} onClick={onSaveCpf}>
-                        {cpfSaving ? <Loader2 className="animate-spin" /> : <ShieldCheck />}
-                        {cpfSaving ? 'Salvando…' : 'Salvar CPF'}
-                      </button>
-                    </div>
-                    {cpfError ? <small className="filho-wallet-cpf-gate__error">{cpfError}</small> : null}
-                  </div>
-                ) : null}
+
                 {pendingItems.length>1&&<label className="mb-3 block text-sm font-bold text-[#17251D]">Mensalidade do comprovante<select className="mt-1 min-h-11 w-full rounded-xl border border-[#C8C0AF] bg-white px-3 text-sm" value={selectedDebt} onChange={event=>onSelectReceiptId?.(event.target.value)}>{pendingItems.map(item=><option key={item.id} value={item.id}>{formatMonthYear(item.data)} · {money(item.valor)}</option>)}</select></label>}
                 <div className="filho-wallet-current__actions">
                   <button type="button" onClick={onOpenPix} disabled={pixUnavailable} data-filho-tour="mensalidade-pix">
@@ -248,7 +227,7 @@ export default function FilhoMonthlyExperience({
                   <input
                     ref={receiptInputRef}
                     type="file"
-                    accept="image/jpeg,image/png,image/webp"
+                    accept="image/jpeg,image/png,image/webp,application/pdf"
                     hidden
                     disabled={uploading || receiptBlocked}
                     onChange={(event) => {
@@ -280,7 +259,7 @@ export default function FilhoMonthlyExperience({
             <header><Landmark /><div><p>Como funciona</p><h2>Simples e reservado.</h2></div></header>
             <ol>
               <li><span>1</span><p><strong>Faça o PIX</strong><small>Use o QR Code gerado para a casa.</small></p></li>
-              <li><span>2</span><p><strong>Envie o comprovante</strong><small>A IA ajuda a ler a imagem; o zelador confere o recebimento.</small></p></li>
+              <li><span>2</span><p><strong>Envie o comprovante</strong><small>Envie uma imagem ou PDF. O zelador confere o recebimento e pode confirmar pelo WhatsApp.</small></p></li>
               <li><span>3</span><p><strong>Acompanhe a confirmação</strong><small>Após a confirmação do zelador, o pagamento entra no histórico.</small></p></li>
             </ol>
             <p className="filho-wallet-guide__privacy"><ShieldCheck /> Sua contribuição não fica exposta para a corrente.</p>

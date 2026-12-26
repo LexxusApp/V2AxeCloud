@@ -72,6 +72,15 @@ function looksLikeMissingTable(err: { message?: string; details?: string; code?:
 export async function logEvent(supabaseAdmin: { from: (t: string) => any }, ev: LogEventInput): Promise<void> {
   if (disabled) return;
   if (!ev?.eventType) return;
+
+  // Filtro de blindagem: ignora ruído de heartbeat e validação de versão do piloto
+  if (
+    /pilot\/version|pilot-version\.json|validar o acesso ao piloto|PILOT_ACCESS_UNAVAILABLE/i.test(
+      `${ev.eventType} ${ev.description || ""} ${JSON.stringify(ev.metadata || {})}`
+    )
+  ) {
+    return;
+  }
   try {
     const ip = ev.req ? extractIp(ev.req) : null;
     const ua = ev.req ? extractUserAgent(ev.req) : null;

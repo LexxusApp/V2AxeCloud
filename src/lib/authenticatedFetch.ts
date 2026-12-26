@@ -1,11 +1,23 @@
 import {
-  isRefreshFailureFatal,
-  notifySessionExpired,
-  purgeLocalAuthSession,
   supabase,
 } from "./supabase";
 import { reportFeatureFailureClient, type ClientFeatureType } from "./telemetryClient";
 import { beginAppOperation } from './appOperations';
+async function notifyNightOperation(response:Response,method:string,url:string){
+  if(typeof window==='undefined'||!response.ok||!['POST','PUT','PATCH','DELETE'].includes(method.toUpperCase()))return;
+  const id=response.headers.get('X-Night-Operation');if(!id)return;
+  const body=response.headers.get('Content-Type')?.includes('application/json')?await response.clone().json().catch(()=>null):null;
+  if(response.headers.get('X-Night-Active')!=='1'&&!body?.nightMode?.queued)return;
+  if(!body?.nightMode?.queued&&!/^\/api\/(events$|notices$|push-(?:broadcast|direct)$)/.test(new URL(url,window.location.origin).pathname))return;
+  window.dispatchEvent(new CustomEvent('axecloud:night-operation',{detail:{id,queued:body?.nightMode?.queued||0,scheduledAt:body?.nightMode?.scheduledAt}}));
+}
+
+async function notifyModuleAccessDenied(response:Response):Promise<void>{
+  if(response.status!==403||typeof window==='undefined')return;
+  const data=await response.clone().json().catch(()=>null);
+  if(!['SUBSCRIPTION_REQUIRED','TENANT_BLOCKED','TENANT_DELETED'].includes(data?.code))return;
+  window.dispatchEvent(new CustomEvent('axecloud:module-access-denied',{detail:data}));
+}
 
 function classifyFeatureFromUrl(url: string): ClientFeatureType {
   const p = url.toLowerCase();
@@ -18,16 +30,28 @@ function classifyFeatureFromUrl(url: string): ClientFeatureType {
   return 'geral';
 }
 
+let inFlightRefreshPromise: Promise<string | null> | null = null;
+
 async function refreshAccessToken(): Promise<string | null> {
-  const { data: refreshed, error } = await supabase.auth.refreshSession();
-  if (error) {
-    if (isRefreshFailureFatal(error)) {
-      await purgeLocalAuthSession();
-      notifySessionExpired("refresh_fatal");
+  if (inFlightRefreshPromise) return inFlightRefreshPromise;
+
+  inFlightRefreshPromise = (async () => {
+    try {
+      const { data: refreshed, error } = await supabase.auth.refreshSession();
+      if (error) {
+        console.warn('[AUTH] refreshSession não obteve novo token:', error.message);
+        return null;
+      }
+      return refreshed?.session?.access_token ?? null;
+    } catch (e) {
+      console.warn('[AUTH] refreshSession falha de rede/lock:', e);
+      return null;
+    } finally {
+      inFlightRefreshPromise = null;
     }
-    return null;
-  }
-  return refreshed?.session?.access_token ?? null;
+  })();
+
+  return inFlightRefreshPromise;
 }
 
 export async function getAccessToken(): Promise<string | null> {
@@ -42,7 +66,7 @@ export async function getAccessToken(): Promise<string | null> {
   return refreshAccessToken();
 }
 
-/** Renova sessão antes de rajadas de API (ex.: voltar à aba após idle). */
+/** Renova sessão antes de rajadas de API (ex.: voltar à aba após idle), deduplicando chamadas concorrentes. */
 export async function ensureFreshAccessToken(): Promise<string | null> {
   const { data: { session } } = await supabase.auth.getSession();
   if (!session?.refresh_token) return null;
@@ -73,24 +97,41 @@ export async function authFetch(
   const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
   const finish = beginAppOperation(method, url);
   try {
-    return await performAuthenticatedFetch(input, init, explicitToken, transport);
+    const response=await performAuthenticatedFetch(input, init, explicitToken, transport);
+    await notifyNightOperation(response,method,url);
+    return response;
   } finally {
     finish();
   }
 }
 
-async function performAuthenticatedFetch(input: RequestInfo | URL, init: RequestInit, explicitToken?: string | null, transport: typeof fetch = fetch): Promise<Response> {
+async function performAuthenticatedFetch(
+  input: RequestInfo | URL,
+  init: RequestInit,
+  explicitToken?: string | null,
+  transport: typeof fetch = fetch,
+): Promise<Response> {
   const headers = await authHeaders(init.headers, explicitToken);
   let response = await transport(input, { ...init, headers });
+  await notifyModuleAccessDenied(response);
+  if (response.status === 401 && (await response.clone().json().catch(() => null))?.code === 'MEMBER_ACCESS_REVOKED') {
+    void import('./revokedMemberSession').then(m => m.endRevokedMemberSession(m.revokedTokenUserId(headers.get('Authorization'))));
+    return response;
+  }
 
   const trackFailureIfNeeded = (res: Response) => {
     if (res.status >= 400 && res.status !== 401 && res.status !== 404) {
       const urlStr = typeof input === "string" ? input : input instanceof URL ? input.toString() : "";
-      if (!urlStr.includes("/telemetry/failure") && !urlStr.includes("/pilot/version") && !urlStr.includes("pilot-version.json")) {
+      if (
+        !urlStr.includes("/telemetry/failure") &&
+        !urlStr.includes("/pilot/") &&
+        !urlStr.includes("pilot-version")
+      ) {
         const method = (init.method || "GET").toUpperCase();
         const contentType = res.headers.get("content-type") || "";
         if (contentType.includes("application/json")) {
           res.clone().json().then((json) => {
+            if (['SUBSCRIPTION_REQUIRED','TENANT_BLOCKED','TENANT_DELETED'].includes(json?.code)) return;
             const errMsg = json?.error || json?.message || `HTTP ${res.status}`;
             void reportFeatureFailureClient({
               feature: classifyFeatureFromUrl(urlStr),
@@ -115,7 +156,6 @@ async function performAuthenticatedFetch(input: RequestInfo | URL, init: Request
 
   const freshToken = await refreshAccessToken();
   if (!freshToken) {
-    if (hadAuth || explicitToken) notifySessionExpired("auth_fetch_no_token_after_401");
     return response;
   }
 
@@ -123,16 +163,16 @@ async function performAuthenticatedFetch(input: RequestInfo | URL, init: Request
     .replace(/^Bearer\s+/i, "")
     .trim();
   if (usedToken && freshToken === usedToken) {
-    notifySessionExpired("auth_fetch_retry_401");
     return response;
   }
 
   const retryHeaders = await authHeaders(init.headers, freshToken);
   response = await transport(input, { ...init, headers: retryHeaders });
-  if (response.status === 401) {
-    notifySessionExpired("auth_fetch_retry_401");
-  } else {
-    trackFailureIfNeeded(response);
+  await notifyModuleAccessDenied(response);
+  if (response.status === 401 && (await response.clone().json().catch(() => null))?.code === 'MEMBER_ACCESS_REVOKED') {
+    void import('./revokedMemberSession').then(m => m.endRevokedMemberSession(m.revokedTokenUserId(retryHeaders.get('Authorization'))));
+    return response;
   }
+  trackFailureIfNeeded(response);
   return response;
 }

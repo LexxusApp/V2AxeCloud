@@ -1,6 +1,5 @@
-import { useState } from "react";
-import { Eye, Wallet } from "lucide-react";
-import { WorkflowDialog } from "./WorkflowUI";
+import { Wallet } from "lucide-react";
+import "./member-finance.css";
 import {
   monthlyLabel,
   shortFinancialDate,
@@ -9,7 +8,6 @@ import {
 import { financialMoney as money, type LedgerEntry } from "./finance";
 import { consumptionTotal, type CantinaState } from "./cantina";
 import { shopOrderLabel, shopTotal, type LocalShop } from "./shopLogic";
-import type { DemoPix } from "./PixSettingsPage";
 type Props = {
   memberId: string;
   name: string;
@@ -17,11 +15,9 @@ type Props = {
   ledger: LedgerEntry[];
   cantina: CantinaState;
   shop: LocalShop;
-  pix: DemoPix | null;
 };
 export default function MemberFinance(props: Props) {
-  const [preview, setPreview] = useState(false);
-  const { memberId, name, charges, ledger, cantina, shop, pix } = props;
+  const { memberId, name, charges, ledger, cantina, shop } = props;
   const monthly = charges
     .filter((charge) => charge.memberId === memberId)
     .sort((a, b) => b.dueDate.localeCompare(a.dueDate));
@@ -40,14 +36,14 @@ export default function MemberFinance(props: Props) {
     orders
       .filter((order) => order.status === "pending")
       .reduce((sum, order) => sum + shopTotal(order.lines), 0);
-  const content = (
-    <>
+  return (
+    <section className="member-finance" aria-label={`Financeiro de ${name}`}>
       <div className="member-finance-summary">
         <div>
           <span>Total em aberto</span>
           <strong>{money(debt)}</strong>
         </div>
-        <Wallet size={24} />
+        <Wallet size={24} aria-hidden="true" />
       </div>
       <h3 className="member-finance-heading">Mensalidades</h3>
       {monthly.length ? (
@@ -60,14 +56,13 @@ export default function MemberFinance(props: Props) {
               <strong>{monthlyLabel(charge.reference)}</strong>
               <small>Vencimento {shortFinancialDate(charge.dueDate)}</small>
               <small>{charge.description}</small>
-              <small>
-                Base {money(charge.baseCents)} + juros{" "}
-                {money(charge.extraCents)}
-              </small>
+              {charge.extraCents > 0 && <small>
+                Valor base {money(charge.baseCents)} · Juros {money(charge.extraCents)}
+              </small>}
             </div>
             <span>
               <strong>{money(charge.totalCents)}</strong>
-              <small style={{ display: "block", marginTop: 6 }}>
+              <small className="member-finance-status">
                 {charge.status === "paid"
                   ? `Quitada · ${shortFinancialDate(charge.receivedDate!)}`
                   : "Em aberto"}
@@ -98,7 +93,7 @@ export default function MemberFinance(props: Props) {
             </div>
             <span>
               {money(consumptionTotal(sale))}
-              <small style={{ display: "block", marginTop: 6 }}>
+              <small className="member-finance-status">
                 {sale.settled ? "Quitado" : "Na caderneta"}
               </small>
             </span>
@@ -151,35 +146,6 @@ export default function MemberFinance(props: Props) {
           </p>
         </>
       )}
-    </>
-  );
-  return (
-    <>
-      <div className="m-inline-actions">
-        <button className="m-button secondary" onClick={() => setPreview(true)}>
-          <Eye size={17} />
-          Prévia do financeiro do membro
-        </button>
-      </div>
-      {content}
-      <WorkflowDialog
-        open={preview}
-        onOpenChange={setPreview}
-        title={`Financeiro de ${name.split(" ")[0]}`}
-        description="Visualização do membro usando os mesmos registros da zeladoria. Não é uma sessão de login dele."
-      >
-        {content}
-        {pix && (
-          <section className="billing-note" style={{ marginTop: 24 }}>
-            <div>
-              <strong>Dados do Pix configurados para a casa</strong>
-              <p>{pix.beneficiary}</p>
-              <p style={{ overflowWrap: "anywhere" }}>{pix.key}</p>
-              <p>Nenhuma cobrança Pix real é gerada aqui.</p>
-            </div>
-          </section>
-        )}
-      </WorkflowDialog>
-    </>
+    </section>
   );
 }

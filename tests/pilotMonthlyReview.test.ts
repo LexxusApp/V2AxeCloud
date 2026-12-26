@@ -10,7 +10,7 @@ import * as receiptValidation from '../lib/receiptReview';
 import * as billing from '../design-systems/menu-local-20261029/billing';
 import type {ReceiptReview} from '../lib/receiptReview';
 const require=createRequire(import.meta.url);
-function load(file:string,deps:Record<string,any>){const exports:any={};const code=ts.transpileModule(readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX}}).outputText;runInNewContext(code,{exports,require:(name:string)=>name.endsWith('.css')?{}:deps[name]??require(name),File,Error,Map,Promise,JSON,crypto});return exports;}
+function load(file:string,deps:Record<string,any>){const exports:any={};deps={'./CancelMonthlyDialog':{default:()=>null},...deps};const code=ts.transpileModule(readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX}}).outputText;runInNewContext(code,{exports,require:(name:string)=>name.endsWith('.css')?{}:deps[name]??require(name),File,Error,Map,Promise,JSON,crypto});return exports;}
 const review:ReceiptReview={id:'receipt',financeiro_id:'debt',filho_id:'child',nome:'Membro de teste',status:'em_analise',created_at:'2026-10-01T12:00:00Z',decided_at:null,decision_reason:null,analysis_status:'concluida',analysis:{},alerts:[],submitted_value:102,valor_atual:102};
 const fields={valor:'102,00',data_pagamento:'2026-09-30',beneficiario:'Casa de teste',id_transacao:'E123456789012345',confirmo_recebimento:true,motivo:'Conferido em conta'};
 test('invalid receipt responses never masquerade as an empty reviewed queue',()=>{

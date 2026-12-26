@@ -52,3 +52,15 @@ export async function fetchFinanceiroRowsForFilho(
   });
   return merged.slice(0, lim);
 }
+
+/** A versioned page, scoped to the real member and house, including unlinked legacy dues. */
+export async function fetchMemberFinancePage(sb: {from:(table:string)=>any}, childId:string, houseId:string, size:number, offset:number) {
+  const uuid = /^[0-9a-f-]{36}$/i;
+  if (!uuid.test(childId) || !uuid.test(houseId)) throw Error('Vínculo financeiro inválido.');
+  const member = `or(filho_id.eq.${childId},and(filho_id.is.null,categoria.eq.Mensalidade,descricao.ilike."% (ID:${childId})%"))`;
+  const house = `or(tenant_id.eq.${houseId},and(tenant_id.is.null,lider_id.eq.${houseId}))`;
+  const {data,error} = await sb.from('financeiro').select('*').or(`and(${house},${member})`)
+    .order('data',{ascending:false}).order('id',{ascending:false}).range(offset,offset+size-1);
+  if (error) throw error;
+  return (data || []) as Record<string,unknown>[];
+}

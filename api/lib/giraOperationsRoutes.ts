@@ -325,10 +325,11 @@ export function registerGiraOperationsRoutes(app: Express, deps: Deps) {
       const { start, end } = req.query;
       let filhoId = String(req.query.filhoId || "").trim();
 
-      if (role === "filho") {
-        const filho = await resolveFilho(access.user.id, access.tenantId);
-        if (!filho) return res.json({ data: [] });
+      const filho = await resolveFilho(access.user.id, access.tenantId);
+      if (filho) {
         filhoId = filho.id;
+      } else if(role==='filho') {
+        return res.json({data:[]});
       } else if (!filhoId) {
         return res.json({ data: [] });
       }
@@ -564,11 +565,11 @@ export function registerGiraOperationsRoutes(app: Express, deps: Deps) {
 
       let filhoId = String(req.body?.filhoId || "").trim();
       const role = String(user.user_metadata?.role || "").toLowerCase();
-      if (role === "filho") {
-        const filho = await resolveFilho(user.id, tenantId);
-        if (!filho) return res.status(403).json({ error: "Filho não encontrado." });
+      const filho = await resolveFilho(user.id, tenantId);
+      if (filho) {
         filhoId = filho.id;
       } else {
+        if(role==='filho')return res.status(403).json({error:'Filho não encontrado.'});
         const ok = await assertZeladorTenantAccess(sb, user.id, tenantId);
         if (!ok) return res.status(403).json({ error: "Acesso negado" });
         if (!filhoId) return res.status(400).json({ error: "filhoId required" });
@@ -596,7 +597,6 @@ export function registerGiraOperationsRoutes(app: Express, deps: Deps) {
               status: "pendente",
               responded_at: new Date().toISOString(),
               justificativa: "Aguardando aprovação",
-              resposta_membro: true,
             })
             .eq("event_id", eventId)
             .eq("filho_id", filhoId);
@@ -612,7 +612,6 @@ export function registerGiraOperationsRoutes(app: Express, deps: Deps) {
         .from("evento_participantes")
         .update({
           status: targetStatus,
-          resposta_membro: role === "filho",
           responded_at: new Date().toISOString(),
           justificativa: action === "declinar" ? String(req.body?.justificativa || "") : null,
         })

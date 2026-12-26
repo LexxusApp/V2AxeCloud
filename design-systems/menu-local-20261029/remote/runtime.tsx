@@ -71,20 +71,26 @@ export function useRemoteState<T>(key:string,empty:T):[T,(next:SetStateAction<T>
   resourceScope();
   if(!values.has(key))put(key,empty);
   const value=useSyncExternalStore(subscribe,()=>values.get(key),()=>empty) as T;
-  return [value,async(next)=>{const scope=resourceScope();if(writes.has(key))throw new Error('Aguarde a operação em andamento.');const before=values.get(key),after=typeof next==='function'?(next as (old:T)=>T)(before):next;const writer=writers.get(key);if(!writer)throw new Error('Esta ação ainda não está ligada à API. Nenhum registro foi alterado.');
+  return [value,async(next)=>{const scope=resourceScope();const before=values.get(key),after=typeof next==='function'?(next as (old:T)=>T)(before):next;
+    // Drafts are scoped memory, not remote mutations. Typing remains available
+    // while read receipts, uploads or other inbox writes are in flight.
+    if(key==='inbox'&&(after as any).conversations===(before as any).conversations){publishValue(key,{...before,drafts:(after as any).drafts});return;}
+    // Read markers update independent metadata; they must not block sending.
+    const readReceipt=key==='inbox'&&(after as any).conversations.length===(before as any).conversations.length&&(after as any).conversations.every((row:any)=>{const old=(before as any).conversations.find((item:any)=>item.id===row.id);return old&&JSON.stringify({...row,unread:old.unread})===JSON.stringify(old);});
+    if(writes.has(key)&&!readReceipt)throw new Error('Aguarde a operação em andamento.');const writer=writers.get(key);if(!writer)throw new Error('Esta ação ainda não está ligada à API. Nenhum registro foi alterado.');
     const delegated=previewSession().profile;
     if(delegated?.is_co_admin===true){
       const module=delegatedResourceModules[key];
       if(key!=='support'&&(!module||delegated.permissoes?.[module]!=='gerenciar'))
         throw new Error('Este acesso está configurado apenas para consulta ou não foi liberado pelo zelador.');
-    }const parent=currentOperation(),own=!parent&&isRemoteMutation(key,after,before),operation=parent||(own?operations.begin('Atualizando os dados da casa',key):undefined);operation?.resource(key);writes.add(key);try{await writer(after,before,operation);if(resourceScope()!==scope)throw new Error('A conta ou a casa mudou durante a operação.');if(own)operation?.complete();}catch(error){if(own)operation?.fail(error);throw error;}finally{writes.delete(key);notify();}}];
+    }const parent=currentOperation(),own=!parent&&isRemoteMutation(key,after,before),operation=parent||(own?operations.begin('Atualizando os dados da casa',key):undefined);operation?.resource(key);if(!readReceipt)writes.add(key);try{await writer(after,before,operation);if(resourceScope()!==scope)throw new Error('A conta ou a casa mudou durante a operação.');if(own)operation?.complete();}catch(error){if(own)operation?.fail(error);throw error;}finally{if(!readReceipt)writes.delete(key);notify();}}];
 }
 export function registerWriter(key:string,writer:Writer){writers.set(key,writer);}
 export function registerLoader(key:string,loader:()=>Promise<void>){loaders[key]=loader;}
 export async function ensureResource(key:string){await loadResource(key);const queued=queuedRefreshes.get(key);if(queued)await queued.promise;const state=states.get(key);if(!state?.ready)throw new Error(state?.error||`Não foi possível carregar ${key}.`);}
 export async function refreshResource(key:string){if(!canReadResource(key))return;await loadResource(key,true);const state=states.get(key);if(!state?.ready)throw new Error(`A operação foi recebida, mas a atualização da tela falhou: ${state?.error||key}. Atualize antes de repetir.`);}
 export function publishValue(key:string,value:any){put(key,value);notify();}
-const routes:Record<string,string[]>={dashboard:['home','preceito'],children:['members','finance','giras','obligations'],'member-finance':['finance','cantina','shop'],calendar:['giras','members','preceito'],financial:['finance','members','pix'],'financial-mensalidades':['finance','members','pix'],'financial-configs':['pix'],'financial-cantina':['cantina','members'],settings:['account'],radar:['radar','account'],obligations:['obligations','members'],frequencia:['attendance','members','giras'],mural:['notices','members','giras'],chat:['inbox','members'],gallery:['gallery'],inventory:['inventory'],library:['library','members'],store:['shop','members','cantina'],subscription:['subscription','members'],suporte:[]};
+const routes:Record<string,string[]>={care:[],'study-video':[],dashboard:['home','preceito'],children:['members','finance','giras','obligations'],'member-finance':['finance','cantina','shop'],calendar:['giras','members','preceito'],financial:['finance','members','pix'],'financial-mensalidades':['finance','members','pix'],'financial-configs':['pix'],'financial-cantina':['cantina','members'],settings:['account'],radar:[],'presenca-publica':[],obligations:['obligations','members'],frequencia:['attendance','members','giras'],mural:['notices','members','giras'],chat:['inbox','members'],gallery:['gallery'],inventory:['inventory'],library:['library','members'],store:['shop','members','cantina'],subscription:['subscription','members'],suporte:['support','account']};
 export function RemotePageGate({tab,children}:{tab:string;children:ReactNode}){
   resourceScope();
   // A page may show supplemental data from other modules. A delegated

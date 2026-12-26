@@ -28,7 +28,7 @@ console.warn = (...args) => {
     msg &&
     (msg.includes('Back-Forward Cache') ||
       (msg.includes('WebSocket connection to') &&
-        msg.includes('supabase.co') &&
+        (msg.includes('supabase.co') || msg.includes('supabase.axecloud.com.br')) &&
         (msg.includes('failed') || msg.includes('closed before the connection is established'))))
   ) {
     return;
@@ -49,7 +49,7 @@ console.error = (...args) => {
     msg &&
     (msg.includes('Back-Forward Cache') ||
       (msg.includes('WebSocket connection to') &&
-        msg.includes('supabase.co') &&
+        (msg.includes('supabase.co') || msg.includes('supabase.axecloud.com.br')) &&
         (msg.includes('failed') || msg.includes('closed before the connection is established'))))
   ) {
     return;
@@ -98,6 +98,24 @@ function sanitizeAuthStorageBeforeInit(): void {
     const raw = localStorage.getItem(AUTH_STORAGE_KEY);
     if (!raw) return;
     const parsed = JSON.parse(raw) as Record<string, unknown>;
+    const access = parsed?.access_token;
+    if (typeof access === 'string') {
+      try {
+        const payload = access.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+        const decoded = JSON.parse(atob(payload)) as { iss?: string; ref?: string };
+        // Only discard legacy Cloud session if token points to legacy cloud host.
+        // Never discard active sessions connecting to AxeCloud instance.
+        const isFromLegacyCloud =
+          decoded?.iss === 'https://vlaojhfwhqmwudqsumpi.supabase.co/auth/v1' ||
+          (typeof decoded?.iss === 'string' && decoded.iss.includes('vlaojhfwhqmwudqsumpi.supabase.co'));
+        if (isFromLegacyCloud) {
+          localStorage.removeItem(AUTH_STORAGE_KEY);
+          return;
+        }
+      } catch {
+        // Leave validation of malformed or unknown tokens to Supabase Auth.
+      }
+    }
     const refresh =
       parsed?.refresh_token ??
       (parsed?.currentSession as { refresh_token?: string } | undefined)?.refresh_token ??
@@ -145,48 +163,18 @@ export async function purgeLocalAuthSession(): Promise<void> {
   }
 }
 
-async function purgeLocalAuthIfRefreshTokenRejected(
-  getClient: () => SupabaseClient,
-  response: Response,
-  urlStr: string,
-): Promise<void> {
-  if (!urlStr.includes('/auth/v1/token') || response.status !== 400) return;
-  if (!urlStr.includes('grant_type=refresh_token')) return;
-  try {
-    const body = (await response.clone().json()) as {
-      error_description?: string;
-      msg?: string;
-      error?: string;
-    };
-    const msg = String(
-      body?.error_description || body?.msg || body?.error || '',
-    ).toLowerCase();
-    if (
-      msg.includes('refresh') ||
-      msg.includes('invalid_grant') ||
-      msg.includes('not found')
-    ) {
-      await getClient().auth.signOut({ scope: 'local' });
-    }
-  } catch {
-    /* ignore */
-  }
-}
-
 /** Rotas onde 401 indica sessão inválida e vale tentar refresh (não inclui /token para evitar recursão no fetch). */
 function isSupabaseRecoverable401(urlStr: string): boolean {
   if (!supabaseUrl || !urlStr.includes(new URL(supabaseUrl).hostname)) return false;
-  if (urlStr.includes('/auth/v1/token')) return false;
   return (
     urlStr.includes('/rest/v1/') ||
-    urlStr.includes('/storage/v1/') ||
-    urlStr.includes('/auth/v1/user')
+    urlStr.includes('/storage/v1/')
   );
 }
 
 /**
  * Fetch resiliente: em 401 tenta refresh da sessão uma vez e refaz o request.
- * Se ainda falhar ou não houver sessão, força logout rápido (evita loading infinito no PWA).
+ * Nunca força logout destrutivo da aplicação inteira por erro de rota pontual.
  */
 function createResilientFetch(getClient: () => SupabaseClient): typeof fetch {
   return async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
@@ -198,8 +186,9 @@ function createResilientFetch(getClient: () => SupabaseClient): typeof fetch {
       throw err;
     }
 
-    const urlStr = typeof input === 'string' ? input : (input as Request).url;
-    await purgeLocalAuthIfRefreshTokenRejected(getClient, response, urlStr);
+    const urlStr = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    // Auth handles invalid refresh tokens itself. Calling signOut here would re-enter its lock.
+    if (urlStr?.includes('/auth/v1/')) return response;
 
     if (response.status !== 401) return response;
 
@@ -207,31 +196,16 @@ function createResilientFetch(getClient: () => SupabaseClient): typeof fetch {
 
     const supabase = getClient();
 
-    const {
-      data: { session },
-    } = await supabase.auth.getSession();
-    if (!session) {
-      emitSessionExpired('session_missing_on_401');
-      return response;
-    }
-
-    const { error: refreshErr } = await supabase.auth.refreshSession();
-    if (refreshErr) {
-      if (isRefreshFailureFatal(refreshErr)) {
-        emitSessionExpired('refresh_fatal');
-        return response;
-      }
-      return response;
-    }
-
     try {
-      response = await nativeFetch(input, init);
-    } catch (err) {
-      throw err;
-    }
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session) return response;
 
-    if (response.status === 401) {
-      emitSessionExpired('retry_401');
+      const { error: refreshErr } = await supabase.auth.refreshSession();
+      if (refreshErr) return response;
+
+      response = await nativeFetch(input, init);
+    } catch {
+      /* não desloga globalmente em erro de fetch */
     }
 
     return response;
@@ -248,11 +222,10 @@ const globalForSupabase = globalThis as unknown as { __AXECLOUD_SUPABASE__?: Sup
  * meio de um `getSession`/`refreshSession`, e a próxima aba esperaria indefinidamente,
  * causando "tela de loading eterna" ao reabrir o app.
  *
- * Aqui adquirimos a lock com timeout duro (3.5s). Se não conseguir nesse prazo,
- * a função é executada sem lock — pior cenário é um refresh duplicado, melhor que
- * UI travada. `acquireTimeout` enviado pelo GoTrue é respeitado como teto adicional.
+ * Usamos 10s para garantir margem suficiente a dispositivos móveis e abas em segundo plano
+ * sem abortar prematuramente durante a reconexão.
  */
-const SUPABASE_LOCK_TIMEOUT_MS = 3500;
+const SUPABASE_LOCK_TIMEOUT_MS = 10000;
 
 async function resilientLock<R>(
   name: string,
@@ -338,38 +311,19 @@ if (typeof window !== 'undefined') {
   lifecycleWindow.__axeRealtimeLifecycleCleanup = installRealtimePageLifecycle(supabase.realtime, window);
 }
 
-/** Abas em segundo plano pausam timers do browser — religa auto-refresh e renova token perto do fim ao voltar. */
+/**
+ * Ao voltar para a aba em primeiro plano, revalida a sessão com o lock nativo do GoTrue.
+ * O GoTrue gerencia o ciclo de visibilidade nativamente (autoRefreshToken: true).
+ */
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
-  const authExt = supabase.auth as {
-    startAutoRefresh?: () => void;
-    stopAutoRefresh?: () => void;
-  };
+  let lastVisibilityCheckAt = 0;
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden') {
-      if (typeof authExt.stopAutoRefresh === 'function') {
-        try {
-          authExt.stopAutoRefresh();
-        } catch {
-          /* noop */
-        }
-      }
-      return;
-    }
-    if (typeof authExt.startAutoRefresh === 'function') {
-      try {
-        authExt.startAutoRefresh();
-      } catch {
-        /* noop */
+    if (document.visibilityState === 'visible') {
+      const now = Date.now();
+      if (now - lastVisibilityCheckAt > 5000) {
+        lastVisibilityCheckAt = now;
+        void supabase.auth.getSession().catch(() => {});
       }
     }
-    void supabase.auth.getSession().then(({ data: { session } }) => {
-      if (!session?.refresh_token) return;
-      const exp = session.expires_at;
-      if (exp == null || !Number.isFinite(exp)) return;
-      const expMs = Number(exp) * 1000;
-      if (expMs < Date.now() + 120_000) {
-        void supabase.auth.refreshSession();
-      }
-    });
   });
 }

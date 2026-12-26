@@ -8,6 +8,7 @@ export function normalizeDispatchPreferences(metadata:unknown):DispatchPreferenc
 }
 export function dispatchPreferenceForType(tipo:string):DispatchKey|null{
  const t=String(tipo||'').toLowerCase();
+ if(t==='membro_autocadastro_zelador')return 'enviosAtivos';
  if(/otp|forgot_password|recuperar_senha|codigo_verificacao|receipt_review_reply|receipt_review_controls/.test(t))return null;
  if(/receipt_review|comprovante/.test(t))return 'notifComprovantes';
  if(/assinatura|subscription|^billing(?:_|$)/.test(t))return 'notifAssinatura';

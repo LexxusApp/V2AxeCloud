@@ -1,3 +1,7 @@
+import {dispatchReceiptWhatsApp} from './receiptWhatsApp.js';
+import {receiptSignedUrl} from './receiptSignedUrl.js';
+import {readActiveDelegation} from './delegatedAccess.js';
+import {grantAllows} from '../../lib/delegatedPolicy.js';
 import type {Express,Request,Response} from 'express';
 import type {SupabaseClient,User} from '@supabase/supabase-js';
 import {createHash,randomUUID} from 'node:crypto';
@@ -5,6 +9,7 @@ import {requireAuthOrRespond} from './requireAuth.js';
 import {assertUserCanAccessTenant,assertZeladorTenantAccess,normalizeFilhoRequestTenantId,resolveFilhoHouseRefs} from './tenantAccess.js';
 import {comprovanteUploadRateLimit,sensitiveActionRateLimit} from './rateLimit.js';
 import {safeErrorMessage} from './safeError.js';
+import {receiptReviewError} from './receiptReviewErrors.js';
 import {validateComprovanteImage} from './comprovanteImage.js';
 import {monthlyAmountOnDate} from '../../lib/manualFinance.js';
 import {validateReceiptDecision,receiptNeedsJustification} from '../../lib/receiptReview.js';
@@ -17,23 +22,34 @@ type Deps={supabaseAdmin:SupabaseClient;resolveLeaderId:(id:string)=>Promise<str
   liquidarMensalidadePendente?:unknown;
   notifyMensalidadeConfirmadaWhatsApp:(sb:SupabaseClient,args:{tenantId:string;zeladorId:string;filhoId:string;nome:string;valor:number;competencia:string})=>Promise<void>;
 };
-type Access={user:User;tenant:string;child:any|null};
+type Access={user:User;tenant:string;child:any|null;actorChildId?:string};
 const today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 const filhoId=(r:any)=>String(r.filho_id||String(r.descricao||'').match(/\(ID:([0-9a-f-]{36})\)/i)?.[1]||'').toLowerCase();
 const pending=(r:any)=>['pendente','pending','atrasado','overdue'].includes(String(r.status||'').toLowerCase())||(!r.status&&String(r.descricao||'').includes('(vencimento'));
 function fail(message:string,status=400):never {throw Object.assign(new Error(message),{statusCode:status});}
 function resultRow(data:any){return Array.isArray(data)?data[0]:data;}
 function errorResponse(res:Response,error:any){
-  const code=String(error?.code||''),status=error?.statusCode||(code==='23505'?409:code==='42501'?403:['22023','22P02','22007','22008','23514'].includes(code)?422:500);
-  if(status>=500)console.error('[receipt-review]',{code:code||'internal',message:safeErrorMessage(error)});
-  return res.status(status).json({success:false,error:safeErrorMessage(error,'Não foi possível concluir. Tente novamente.')});
+  const failure=receiptReviewError(error);
+  if(failure.status>=500||failure.status===409)console.warn('[receipt-review]',{
+    code:failure.databaseCode||'internal',reason:failure.code,constraint:failure.constraint,
+    route:res.req?.route?.path,receiptId:res.req?.params?.id||null,status:failure.status,
+  });
+  return res.status(failure.status).json({success:false,error:failure.message,error_code:failure.code});
 }
 function dto(row:any){
   const a={...(row.analysis||{})};if(a.cpf_pagador){const digits=String(a.cpf_pagador).replace(/\D/g,'');if(digits.length===11)a.cpf_pagador='***.'+digits.slice(3,6)+'.'+digits.slice(6,9)+'-**';}
   return {id:row.id,financeiro_id:row.financeiro_id,filho_id:row.filho_id,status:row.status,
     created_at:row.created_at,decided_at:row.decided_at,decision_reason:row.decision_reason,
-    analysis_status:row.analysis_status,analysis:a,alerts:row.alerts||[],submitted_value:Number(row.submitted_value),approved_fields:row.approved_fields,legacy:Boolean(row.legacy)};
+    mime_type:row.mime_type,analysis_status:row.analysis_status,analysis:a,alerts:row.alerts||[],submitted_value:Number(row.submitted_value),approved_fields:row.approved_fields,legacy:Boolean(row.legacy)};
 }
+export async function validateReceiptFile(buffer:Buffer,mime:string):Promise<string>{
+  if(mime==='application/pdf'){
+    if(!buffer.length||buffer.length>5*1024*1024||buffer.subarray(0,5).toString('ascii')!=='%PDF-'||!buffer.subarray(-2048).includes(Buffer.from('%%EOF')))throw Error('PDF inválido ou maior que 5 MB.');
+    return mime;
+  }
+  return validateComprovanteImage(buffer,mime);
+}
+
 export function registerReceiptReviewRoutes(app:Express,deps:Deps){
   const sb=deps.supabaseAdmin;
   async function access(req:Request,res:Response):Promise<Access|null>{
@@ -46,8 +62,15 @@ export function registerReceiptReviewRoutes(app:Express,deps:Deps){
     input=await normalizeFilhoRequestTenantId(sb,user,input);
     if(!UUID.test(input)||!(await assertUserCanAccessTenant(sb,user,input)))fail('Acesso negado a este terreiro.',403);
     const tenant=await deps.resolveLeaderId(input);
+    const actorChildId=child?.id;
+    if(child&&req.query.userRole==='admin'){
+      const delegation=await readActiveDelegation(sb,user.id,tenant);
+      const level=['GET','HEAD'].includes(req.method)?'visualizar':'gerenciar';
+      if(!delegation||!grantAllows(delegation.permissoes,'finance',level))fail('O zelador não liberou esta ação no Financeiro.',403);
+      child=null;
+    }
     if(!child&&!(await assertZeladorTenantAccess(sb,user.id,tenant)))fail('Acesso negado.',403);
-    return {user,tenant,child};
+    return {user,tenant,child,actorChildId};
   }
   async function getReview(id:string,ctx:Access){
     if(!UUID.test(id))fail('Comprovante não encontrado.',404);
@@ -61,7 +84,7 @@ export function registerReceiptReviewRoutes(app:Express,deps:Deps){
       sb.from('financeiro').select('id,valor,data,data_vencimento,status,mensalidade_multa').in('id',[...new Set(rows.map(r=>r.financeiro_id))]),
     ]);if(children.error)throw children.error;if(finance.error)throw finance.error;
     const names=new Map((children.data||[]).map(c=>[c.id,c.nome]));const debts=new Map((finance.data||[]).map(f=>[f.id,f]));
-    return rows.map(row=>{const f=debts.get(row.financeiro_id);return {...dto(row),nome:names.get(row.filho_id)||'Membro',valor_atual:Number(f?.valor??row.submitted_value),mensalidade_multa:f?.mensalidade_multa??null,competencia:String(f?.data_vencimento||f?.data||'').slice(0,10)};});
+    return rows.map(row=>{const f=debts.get(row.financeiro_id);return {...dto(row),nome:names.get(row.filho_id)||row.filho_nome||'Membro excluído',valor_atual:Number(f?.valor??row.submitted_value),mensalidade_multa:f?.mensalidade_multa??null,competencia:String(f?.data_vencimento||f?.data||'').slice(0,10)};});
   }
   function sendSubmission(res:Response,row:any,v2:boolean){
     const reviewing=row.status==='em_analise';
@@ -99,9 +122,9 @@ export function registerReceiptReviewRoutes(app:Express,deps:Deps){
       const refs=new Set([ctx.tenant,ctx.child.tenant_id,ctx.child.lider_id]);
       if(!finance||finance.categoria!=='Mensalidade'||filhoId(finance)!==String(ctx.child.id).toLowerCase()||(!refs.has(finance.tenant_id)&&!refs.has(finance.lider_id)))fail('Mensalidade não encontrada para este membro.',404);
       const raw=String(body.fileData??body.image??body.comprovante??'').trim(),encoded=raw.includes(',')?raw.slice(raw.indexOf(',')+1):raw;
-      if(!encoded||encoded.length>7_000_000||!/^[A-Za-z0-9+/]*={0,2}$/.test(encoded)||encoded.length%4!==0)fail('Arquivo inválido. Envie uma imagem JPEG, PNG ou WebP de até 5 MB.',422);
+      if(!encoded||encoded.length>7_000_000||!/^[A-Za-z0-9+/]*={0,2}$/.test(encoded)||encoded.length%4!==0)fail('Arquivo inválido. Envie JPEG, PNG, WebP ou PDF de até 5 MB.',422);
       const buffer=Buffer.from(encoded,'base64');if(buffer.toString('base64')!==encoded)fail('Imagem inválida.',422);
-      let mime:string;try{mime=await validateComprovanteImage(buffer,String(body.contentType||body.mimeType||'image/jpeg'));}catch(error){fail(safeErrorMessage(error,'Imagem inválida.'),422);}
+      let mime:string;try{mime=await validateReceiptFile(buffer,String(body.contentType||body.mimeType||'image/jpeg'));}catch(error){fail(safeErrorMessage(error,'Imagem inválida.'),422);}
       const sha=createHash('sha256').update(buffer).digest('hex');
       const {data:open,error:openError}=await sb.from('mensalidade_comprovante_envios').select('*').eq('financeiro_id',financeiroId).eq('status','em_analise').maybeSingle();if(openError)throw openError;
       if(open){if(open.submitted_by===ctx.user.id&&open.arquivo_sha256===sha)return sendSubmission(res,{...open,replayed:true},v2);fail('Esta mensalidade já possui comprovante em análise.',409);}
@@ -111,12 +134,13 @@ export function registerReceiptReviewRoutes(app:Express,deps:Deps){
       if(replay){if(replay.financeiro_id!==financeiroId||replay.arquivo_sha256!==sha)fail('Identificador já utilizado para outro envio.',409);return sendSubmission(res,{...replay,replayed:true},v2);}
       const {data:used,error:usedError}=await sb.from('financeiro_comprovantes').select('id').eq('arquivo_sha256',sha).maybeSingle();if(usedError)throw usedError;if(used)fail('Este comprovante já foi utilizado para confirmar um pagamento.',409);
       if(!pending(finance))fail('Esta mensalidade não está pendente.',409);
-      const extension=mime==='image/jpeg'?'jpg':mime==='image/png'?'png':'webp';
+      const extension=mime==='application/pdf'?'pdf':mime==='image/jpeg'?'jpg':mime==='image/png'?'png':'webp';
       uploadedPath=`${ctx.tenant}/${ctx.child.id}/${randomUUID()}.${extension}`;
       const upload=await sb.storage.from(BUCKET).upload(uploadedPath,buffer,{contentType:mime,upsert:false});if(upload.error)throw upload.error;
       const {data,error}=await sb.rpc('registrar_envio_comprovante',{p_actor:ctx.user.id,p_tenant:ctx.tenant,p_filho:ctx.child.id,p_financeiro:financeiroId,p_request:requestId,p_path:uploadedPath,p_sha:sha,p_mime:mime,p_size:buffer.length});
       if(error)throw error;const row=resultRow(data);if(!row?.id)throw Error('O banco não confirmou o recebimento do comprovante.');registered=true;
       if(row.storage_path!==uploadedPath){await sb.storage.from(BUCKET).remove([uploadedPath]);uploadedPath=null;}
+      void dispatchReceiptWhatsApp(sb,row.id).catch(()=>console.error('[receipt-review] aviso na fila para nova tentativa'));
       return sendSubmission(res,row,v2);
     }catch(error){if(uploadedPath&&!registered){try{
       // A lost RPC response may already have committed. Never delete its persisted image.
@@ -160,13 +184,15 @@ export function registerReceiptReviewRoutes(app:Express,deps:Deps){
   app.get('/api/v1/financial/comprovantes/:id/arquivo',async(req,res)=>{
     try{const ctx=await access(req,res);if(!ctx)return;const row=await getReview(String(req.params.id),ctx);
       const {data,error}=await sb.storage.from(BUCKET).createSignedUrl(row.storage_path,300);if(error||!data?.signedUrl)throw error||Error('Arquivo indisponível.');
-      res.setHeader('Cache-Control','private, no-store');return res.json({url:data.signedUrl,expires_in:300});
+      res.setHeader('Cache-Control','private, no-store');return res.json({url:receiptSignedUrl(data.signedUrl),expires_in:300,mime_type:row.mime_type});
     }catch(error){return errorResponse(res,error);}
   });
   for(const action of ['aprovar','rejeitar'] as const)app.post(`/api/v1/financial/comprovantes/:id/${action}`,sensitiveActionRateLimit,async(req,res)=>{
     try{
       const ctx=await access(req,res);if(!ctx)return;if(ctx.child)fail('O membro não pode confirmar a própria mensalidade.',403);
-      const row=await getReview(String(req.params.id),ctx);let fields:Record<string,unknown>=req.body||{};
+      const row=await getReview(String(req.params.id),ctx);
+      if(ctx.actorChildId&&String(row.filho_id)===String(ctx.actorChildId))fail('Não é permitido confirmar a própria mensalidade.',403);
+      let fields:Record<string,unknown>=req.body||{};
       if(action==='aprovar'&&row.status!=='aceito'){
         const {data:finance,error}=await sb.from('financeiro').select('valor,data_vencimento,mensalidade_multa').eq('id',row.financeiro_id).maybeSingle();if(error)throw error;if(!finance)fail('Mensalidade não encontrada.',404);
         const expected=monthlyAmountOnDate(Number(finance.valor),finance.data_vencimento,finance.mensalidade_multa,String(fields.data_pagamento||today()));

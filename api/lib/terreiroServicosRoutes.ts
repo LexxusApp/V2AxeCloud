@@ -1,3 +1,5 @@
+import {enforcePublicDirectoryAccess} from './directoryPublicAccess.js';
+import { radarWriteRateLimit } from './radarWriteRateLimit.js';
 import {resolveDelegatedModuleTenant} from './delegatedAccess.js';
 import { parseDiretorioSlugVariants } from "./diretorioSlug.js";
 import type { Express, Request, Response } from "express";
@@ -77,7 +79,7 @@ export function registerTerreiroServicosRoutes(app: Express, deps: Deps) {
 
         const { data: terreiro, error: tErr } = await sb
           .from("terreiros_diretorio")
-          .select("id, telefone, whatsapp_atendimento, publicacao_status")
+          .select("id, slug, telefone, whatsapp_atendimento, publicacao_status")
           .in("slug", variants)
           .limit(1)
           .maybeSingle();
@@ -86,6 +88,10 @@ export function registerTerreiroServicosRoutes(app: Express, deps: Deps) {
         if (String(terreiro.publicacao_status || "publicado") !== "publicado") {
           return res.status(404).json({ error: "Terreiro não encontrado." });
         }
+
+        const [liveRow]=await enforcePublicDirectoryAccess(sb,[terreiro]);
+        if(!liveRow)return res.status(404).json({error:'Terreiro não encontrado.'});
+        res.setHeader('Cache-Control','no-store');
 
         const { data: servicos, error: sErr } = await sb
           .from("terreiro_servicos")
@@ -99,7 +105,7 @@ export function registerTerreiroServicosRoutes(app: Express, deps: Deps) {
 
         return res.json({
           servicos: servicos || [],
-          whatsappAtendimento: terreiro.whatsapp_atendimento || terreiro.telefone || null,
+          whatsappAtendimento: liveRow.whatsapp,
         });
       } catch (error: unknown) {
         console.error("[public/diretorio/terreiro/servicos/get]", error);

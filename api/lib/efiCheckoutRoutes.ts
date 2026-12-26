@@ -1,3 +1,4 @@
+import { loadPlansCatalog } from "./plansCatalog.js";
 import type { Express, Request, Response } from "express";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import QRCode from "qrcode";
@@ -13,6 +14,16 @@ import {
   isEfiCardProcessingFailure,
 } from "../../lib/efiCardCheckoutError.js";
 import { EFI_CARD_CHECKOUT_ENABLED } from "../../lib/checkoutPaymentMethods.js";
+import {
+  asaasFindOrCreateCustomer,
+  asaasProcessCardPayment,
+  hasAsaasConfigured, asaasGetPayment, asaasGetPixQrCode, asaasCreatePixPayment, asaasFindPaymentByReference,
+
+} from "./asaasClient.js";
+import {
+  hasStripeConfigured,
+  stripeGetPaymentIntent,
+} from "./stripeClient.js";
 import {
   efiPixCreateImmediateCharge,
   efiPixGetAccessToken,
@@ -47,9 +58,20 @@ import {
   recordPaymentEvent,
 } from "./paymentEvents.js";
 
+import { resolveClientIp } from "./clientIp.js";
+import { loadAsaasBillingProfile } from './asaasBillingProfile.js';
+import { asaasCheckoutReference, confirmAsaasSubscriptionPayment, parseAsaasCheckoutReference } from "./asaasSubscription.js";
+
+import {confirmEfiPixSubscriptionPayment} from './efiPixSubscription.js';
+
 type Deps = {
   supabaseAdmin: SupabaseClient;
 };
+
+// Mantenha desativado inclusive no piloto. Consultas de cobranças anteriores continuam disponíveis.
+function isPilotCheckoutTenant(_tenantId?: string | null, _email?: string | null): boolean {
+  return false;
+}
 
 type ExistingPixCharge = Awaited<ReturnType<typeof efiPixGetCob>>;
 
@@ -95,13 +117,45 @@ async function assertPendingSubscription(
     .eq("id", tenantId)
     .maybeSingle();
 
-  if (purpose !== "renewal" && isSubscriptionAccessActive(sub)) {
+  const isPilotTester = tenantId === "fad75b91-d2eb-4805-b5a3-c19e8a073bed";
+  if (!isPilotTester && purpose !== "renewal" && isSubscriptionAccessActive(sub)) {
     return { ok: false, status: 200, error: "already_active" };
   }
   return { ok: true };
 }
 
 export function registerEfiCheckoutRoutes(app: Express, { supabaseAdmin }: Deps) {
+  app.get('/api/v1/checkout/asaas/billing', apiReadRateLimit, async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'private, no-store');
+    const tenant = await resolveTenantFromAuth(supabaseAdmin, req);
+    if (!tenant) return res.status(401).json({ error: 'Não autorizado' });
+    if (!isPilotCheckoutTenant(tenant.tenantId, tenant.email)) return res.status(403).json({ error: 'Checkout não disponível.' });
+    try {
+      const billing = await loadAsaasBillingProfile(supabaseAdmin, tenant.tenantId);
+      // CPF stays on the server; the client only needs to know whether to ask.
+      return res.json({ hasCpf: !!billing.cpf, pixReady: !!billing.customerId && !!billing.cpf,
+        postalCode: billing.postalCode, addressNumber: billing.addressNumber, phone: billing.phone });
+    } catch {
+      return res.status(503).json({ error: 'Não foi possível consultar os dados de cobrança. Tente novamente.' });
+    }
+  });
+  app.post("/api/v1/checkout/asaas/webhook", async (req: Request, res: Response) => {
+    const expected = String(process.env.ASAAS_WEBHOOK_TOKEN || "").trim();
+    const supplied = String(req.headers["asaas-access-token"] || "").trim();
+    if (!expected || !supplied || !secureCompare(supplied, expected)) return res.status(401).json({ error: "Unauthorized" });
+    if (!["PAYMENT_CONFIRMED", "PAYMENT_RECEIVED"].includes(String(req.body?.event || ""))) return res.json({ received: true });
+    const id = String(req.body?.payment?.id || "");
+    if (!/^pay_[A-Za-z0-9_]+$/.test(id)) return res.status(400).json({ error: "Invalid payment" });
+    try {
+      const payment = await asaasGetPayment(id);
+      // Other payments in this Asaas account are outside the subscription checkout.
+      if (!parseAsaasCheckoutReference(payment.externalReference)) return res.json({ received: true });
+      await confirmAsaasSubscriptionPayment(supabaseAdmin, payment);
+      return res.json({ received: true });
+    } catch {
+      return res.status(503).json({ error: "Confirmação temporariamente indisponível. Tente novamente." });
+    }
+  });
   // Health-check público, limitado por IP e sem detalhes sensíveis. Permite que
   // a monitoração detecte falhas de certificado mTLS/OAuth antes do checkout.
   app.get("/api/v1/checkout/efi/health", apiReadRateLimit, async (_req: Request, res: Response) => {
@@ -172,6 +226,23 @@ export function registerEfiCheckoutRoutes(app: Express, { supabaseAdmin }: Deps)
       });
     }
   });
+  app.get("/api/v1/checkout/efi/plans", apiReadRateLimit, async (req: Request, res: Response) => {
+    res.setHeader("Cache-Control", "private, no-store");
+    try {
+      const tenant = await resolveTenantFromAuth(supabaseAdmin, req);
+      if (!tenant) return res.status(401).json({ error: "Acesso à casa não confirmado." });
+      const [catalog, price_cents] = await Promise.all([
+        loadPlansCatalog(supabaseAdmin),
+        resolvePremiumOnboardingAmountCents(supabaseAdmin, tenant.tenantId, "monthly"),
+      ]);
+      return res.json({ plans: { ...catalog, premium: {
+        ...catalog.premium, price_cents, price: price_cents / 100,
+      } } });
+    } catch {
+      return res.status(503).json({ error: "Não foi possível confirmar o preço." });
+    }
+  });
+
   app.get("/api/v1/checkout/efi/config", apiReadRateLimit, async (req: Request, res: Response) => {
     const efi = resolveEfiEnv();
     const pix = resolveEfiPixEnv();
@@ -184,30 +255,40 @@ export function registerEfiCheckoutRoutes(app: Express, { supabaseAdmin }: Deps)
     res.setHeader("Cache-Control", "private, no-store, must-revalidate");
 
     const tenant = await resolveTenantFromAuth(supabaseAdmin, req);
+    const requestedTenant = String(req.query.tenantId || "").trim();
+    if (requestedTenant && !tenant) return res.status(401).json({ error: "Acesso à casa não confirmado." });
+    const isPilotTester =
+      isPilotCheckoutTenant(tenant?.tenantId, tenant?.email) ||
+      isPilotCheckoutTenant(requestedTenant, null);
+    const useAsaas = isPilotTester && hasAsaasConfigured();
     const billingCycle = normalizeBillingCycle(req.query.billingCycle);
-    const amountCents = await resolvePremiumOnboardingAmountCents(
-      supabaseAdmin,
-      tenant?.tenantId,
-      billingCycle
-    );
+    let amountCents: number;
+    try {
+      amountCents = await resolvePremiumOnboardingAmountCents(supabaseAdmin, tenant?.tenantId, billingCycle);
+    } catch {
+      return res.status(503).json({ error: "Não foi possível confirmar o preço da casa." });
+    }
+    const cardAvailable = isPilotTester ? useAsaas : EFI_CARD_CHECKOUT_ENABLED;
     const publicConfig = {
       amountCents,
       amountLabel: formatAmountLabelFromCents(amountCents),
       billingCycle,
       periodLabel: billingCycle === "annual" ? "/ano" : "/mês",
-      pixAvailable: !!pix,
-      cardAvailable: EFI_CARD_CHECKOUT_ENABLED,
-      cardTokenizationReady: EFI_CARD_CHECKOUT_ENABLED && !!payeeCode,
+      pixAvailable: useAsaas || (!isPilotTester && !!pix),
+      cardAvailable,
+      cardTokenizationReady: cardAvailable,
+      cardProvider: isPilotTester ? "asaas" : "efi",
+      pixProvider: isPilotTester ? "asaas" : "efi",
     };
 
     if (!tenant) {
       return res.json(publicConfig);
     }
 
-    const pixDiagnostics = pix ? undefined : getEfiPixSetupDiagnostics();
+    const pixDiagnostics = useAsaas || pix ? undefined : getEfiPixSetupDiagnostics();
     res.json({
       ...publicConfig,
-      sandbox: efi.sandbox,
+      sandbox: useAsaas ? /sandbox/.test(process.env.ASAAS_BASE_URL || "") : efi?.sandbox || false,
       payeeCode: payeeCode || null,
       ...(pixDiagnostics ? { pixSetup: pixDiagnostics } : {}),
       ...(EFI_CARD_CHECKOUT_ENABLED && !payeeCode
@@ -258,17 +339,19 @@ export function registerEfiCheckoutRoutes(app: Express, { supabaseAdmin }: Deps)
     let auditAmountCents: number | null = null;
     let auditPhase = "request";
     try {
-      const pixEnv = resolveEfiPixEnv();
-      if (!pixEnv) {
+      const tenant = await resolveTenantFromAuth(supabaseAdmin, req, req.body?.tenantId);
+      if (!tenant) return res.status(401).json({ error: "Não autorizado" });
+      auditTenantId = tenant.tenantId;
+
+      const useAsaas = isPilotCheckoutTenant(tenant.tenantId, tenant.email);
+      if (useAsaas && !hasAsaasConfigured()) return res.status(503).json({ error: "Asaas não configurado." });
+      const pixEnv = useAsaas ? null : resolveEfiPixEnv();
+      if (!useAsaas && !pixEnv) {
         return res.status(503).json({
           error:
             "PIX indisponível. Configure EFI_PIX_KEY e o certificado (.p12) em EFI_PIX_CERT_BASE64 ou EFI_PIX_CERT_PATH.",
         });
       }
-
-      const tenant = await resolveTenantFromAuth(supabaseAdmin, req, req.body?.tenantId);
-      if (!tenant) return res.status(401).json({ error: "Não autorizado" });
-      auditTenantId = tenant.tenantId;
 
       const purpose = String(req.body?.purpose || "onboarding").toLowerCase();
       const billingCycle = normalizeBillingCycle(req.body?.billingCycle);
@@ -294,19 +377,60 @@ export function registerEfiCheckoutRoutes(app: Express, { supabaseAdmin }: Deps)
       const existingCycle = normalizeBillingCycle(
         existingSubscription?.pending_billing_cycle || existingSubscription?.billing_cycle
       );
-      if (existingTxid && existingCycle === billingCycle) {
+
+      if (useAsaas) {
+        const amountCents = await resolvePremiumOnboardingAmountCents(supabaseAdmin, tenant.tenantId, billingCycle);
+        auditAmountCents = amountCents;
+        if (existingTxid.startsWith("pay_") && existingSubscription?.pending_billing_cycle && existingCycle === billingCycle) {
+          const existing = await asaasGetPayment(existingTxid);
+          const reference = parseAsaasCheckoutReference(existing.externalReference);
+          if (!reference || reference.tenantId !== tenant.tenantId || reference.billingCycle !== billingCycle || reference.amountCents !== amountCents) {
+            return res.status(409).json({ error: "A cobrança pendente não corresponde a este plano." });
+          }
+          const confirmation = await confirmAsaasSubscriptionPayment(supabaseAdmin, existing, tenant.tenantId);
+          if (confirmation.paid) return res.json({ alreadyActive: true, paid: true });
+          if (!existing.deleted && existing.status === "PENDING") {
+            const qr = await asaasGetPixQrCode(existingTxid);
+            if (qr.expiresIn > 30) return res.json({ txid: existingTxid, ...qr,
+              qrCodeDataUrl: await QRCode.toDataURL(qr.copyPaste, { width: 280, margin: 2 }),
+              status: "ATIVA", billingCycle, reused: true });
+          }
+        }
+        const { data: profile } = await supabaseAdmin.from("perfil_lider")
+          .select("nome_terreiro, cargo, email").eq("id", tenant.tenantId).maybeSingle();
+        const cpf = String(req.body?.customer?.cpf || "").replace(/\D/g, "");
+        const registered = !cpf ? await loadAsaasBillingProfile(supabaseAdmin, tenant.tenantId) : null;
+        if (cpf.length !== 11 && !(registered?.customerId && registered.cpf)) return res.status(400).json({ error: "Complete o CPF do pagador no cadastro para gerar o Pix." });
+        const customer = registered?.customerId && registered.cpf ? { customerId: registered.customerId, error: undefined }
+          : await asaasFindOrCreateCustomer({ name: profile?.cargo || profile?.nome_terreiro || "Cliente AxéCloud",
+          email: profile?.email || tenant.email, cpfCnpj: cpf });
+        if (!customer.customerId) return res.status(400).json({ error: customer.error || "Não foi possível preparar o pagador no Asaas." });
+        auditPhase = "provider";
+        const payment = await asaasCreatePixPayment({ customerId: customer.customerId, value: amountCents / 100,
+          description: `AxéCloud Premium ${billingCycle === "annual" ? "Anual" : "Mensal"}`,
+          externalReference: asaasCheckoutReference(tenant.tenantId, billingCycle, amountCents) });
+        // Persist the provider ID before requesting its QR code, so a retry reuses this charge.
+        const saved = await updateSubscriptionResilient(supabaseAdmin, tenant.tenantId, {
+          efi_pix_txid: payment.id, efi_charge_id: `pix:${payment.id}`, payment_provider: "asaas_pix",
+          pending_billing_cycle: billingCycle, updated_at: new Date().toISOString() });
+        if (saved.error) throw new Error("Cobrança criada no Asaas. Não foi possível salvar a referência; fale com o suporte antes de gerar outra.");
+        const qr = await asaasGetPixQrCode(payment.id);
+        await recordPaymentEvent(supabaseAdmin, { provider: "asaas_pix", externalId: paymentEventKey([payment.id, "created"]),
+          tenantId: tenant.tenantId, eventType: "pix_created", status: "pending", paymentMethod: "pix", amountCents,
+          billingCycle, chargeId: payment.id, message: "Pix Asaas gerado.", metadata: { purpose } });
+        return res.json({ txid: payment.id, ...qr, qrCodeDataUrl: await QRCode.toDataURL(qr.copyPaste, { width: 280, margin: 2 }),
+          status: "ATIVA", billingCycle });
+      }
+
+      if (existingTxid && !existingTxid.startsWith("pay_") && !existingTxid.startsWith("pi_") && existingCycle === billingCycle && pixEnv) {
         const existingCharge = await efiPixGetCob(pixEnv, existingTxid);
         if (existingCharge.paid) {
-          await activateTenantSubscription(supabaseAdmin, tenant.tenantId, {
-            chargeId: `pix:${existingTxid}`,
-            provider: "efi_pix",
-            billingCycle,
-          });
-          return res.json({
-            alreadyActive: true,
-            paid: true,
-            message: "Pagamento confirmado. Acesso liberado.",
-          });
+          const confirmed=await confirmEfiPixSubscriptionPayment(supabaseAdmin,existingTxid,{expectedTenantId:tenant.tenantId,source:'checkout_reuse',verifyBank:async()=>existingCharge});
+          // An old paid Pix already credited to an expired period cannot renew again.
+          // Continue below to create a new charge instead of falsely announcing access.
+          if (!confirmed.replayed || isSubscriptionAccessActive({status:'active',expires_at:confirmed.expiresAt})) {
+            return res.json({alreadyActive:true,paid:true,message:"Pagamento confirmado. Acesso liberado."});
+          }
         }
         if (isReusableEfiPixCharge(existingCharge)) {
           const qrCodeDataUrl = await QRCode.toDataURL(existingCharge.copyPaste!, {
@@ -438,9 +562,6 @@ export function registerEfiCheckoutRoutes(app: Express, { supabaseAdmin }: Deps)
     let auditTenantId: string | null = null;
     let auditTxid = String(req.params.txid || "").trim();
     try {
-      const pixEnv = resolveEfiPixEnv();
-      if (!pixEnv) return res.status(503).json({ error: "PIX não configurado." });
-
       const tenant = await resolveTenantFromAuth(supabaseAdmin, req);
       if (!tenant) return res.status(401).json({ error: "Não autorizado" });
       auditTenantId = tenant.tenantId;
@@ -459,13 +580,61 @@ export function registerEfiCheckoutRoutes(app: Express, { supabaseAdmin }: Deps)
         return res.status(403).json({ error: "Cobrança não pertence a esta conta." });
       }
 
-      const cob = await efiPixGetCob(pixEnv, txid);
       const billingCycle = normalizeBillingCycle(subRow.pending_billing_cycle || subRow.billing_cycle);
       const amountCents = await resolvePremiumOnboardingAmountCents(
         supabaseAdmin,
         tenant.tenantId,
         billingCycle
       );
+
+      if (txid.startsWith("pay_")) {
+        const payment = await asaasGetPayment(txid);
+        if (payment.billingType !== "PIX") return res.status(400).json({ error: "Esta cobrança não é Pix." });
+        const confirmed = await confirmAsaasSubscriptionPayment(supabaseAdmin, payment, tenant.tenantId);
+        const qr = !confirmed.paid && !payment.deleted && payment.status === "PENDING" ? await asaasGetPixQrCode(txid) : null;
+        return res.json({ paid: confirmed.paid, active: confirmed.paid,
+          status: confirmed.paid ? "CONCLUIDA" : qr && qr.expiresIn > 0 ? "ATIVA" : "EXPIRADA" });
+      }
+
+      if (txid.startsWith("pi_") && hasStripeConfigured()) {
+        const pi = await stripeGetPaymentIntent(txid);
+        const mappedStatus = pi.paid ? "CONCLUIDA" : pi.cancelled || !pi.reusable ? "EXPIRADA" : "ATIVA";
+        const normalizedStatus = normalizePaymentStatus(mappedStatus);
+
+        await recordPaymentEvent(supabaseAdmin, {
+          provider: "stripe_pix",
+          externalId: paymentEventKey([txid, "status", normalizedStatus]),
+          tenantId: tenant.tenantId,
+          eventType: pi.paid ? "payment_confirmed" : "pix_status_checked",
+          status: normalizedStatus,
+          paymentMethod: "pix",
+          amountCents,
+          billingCycle,
+          chargeId: txid,
+          message: pi.paid ? "Pagamento PIX Stripe confirmado." : "Status do PIX Stripe consultado.",
+          metadata: { providerStatus: pi.status },
+        });
+
+        if (pi.paid) {
+          await activateTenantSubscription(supabaseAdmin, tenant.tenantId, {
+            chargeId: `pix:${txid}`,
+            provider: "stripe_pix",
+            billingCycle,
+          });
+          return res.json({ status: "CONCLUIDA", paid: true, active: true });
+        }
+
+        return res.json({ status: mappedStatus, paid: false, active: false });
+      }
+
+      const pixEnv = resolveEfiPixEnv();
+      if (!pixEnv) return res.status(503).json({ error: "PIX não configurado." });
+
+      const cob = await efiPixGetCob(pixEnv, txid);
+      if (cob.paid) {
+        await confirmEfiPixSubscriptionPayment(supabaseAdmin,txid,{expectedTenantId:tenant.tenantId,source:'checkout_polling',verifyBank:async()=>cob});
+        return res.json({ status:cob.status,paid:true,active:true });
+      }
       const normalizedStatus = normalizePaymentStatus(cob.status);
       await recordPaymentEvent(supabaseAdmin, {
         provider: "efi_pix",
@@ -480,15 +649,6 @@ export function registerEfiCheckoutRoutes(app: Express, { supabaseAdmin }: Deps)
         message: cob.paid ? "Pagamento PIX confirmado." : "Status do PIX consultado.",
         metadata: { providerStatus: cob.status },
       });
-
-      if (cob.paid) {
-        await activateTenantSubscription(supabaseAdmin, tenant.tenantId, {
-          chargeId: `pix:${txid}`,
-          provider: "efi_pix",
-          billingCycle,
-        });
-        return res.json({ status: cob.status, paid: true, active: true });
-      }
 
       res.json({ status: cob.status, paid: false, active: false });
     } catch (err: any) {
@@ -511,22 +671,27 @@ export function registerEfiCheckoutRoutes(app: Express, { supabaseAdmin }: Deps)
   });
 
   app.post("/api/v1/checkout/efi/card", checkoutRateLimit, async (req: Request, res: Response) => {
-    if (!EFI_CARD_CHECKOUT_ENABLED) {
-      return res.status(403).json({
-        error: "Pagamento com cartão está desativado. Utilize PIX para ativar sua assinatura.",
-        suggestPix: true,
-      });
-    }
     let auditTenantId: string | null = null;
     let auditBillingCycle: BillingCycle = "monthly";
     let auditAmountCents: number | null = null;
     try {
-      const efi = resolveEfiEnv();
-      if (!efi) return res.status(503).json({ error: "EFI não configurado." });
-
       const tenant = await resolveTenantFromAuth(supabaseAdmin, req, req.body?.tenantId);
       if (!tenant) return res.status(401).json({ error: "Não autorizado" });
       auditTenantId = tenant.tenantId;
+
+      const isPilotTester = isPilotCheckoutTenant(tenant.tenantId, tenant.email);
+      const isAsaas = isPilotTester;
+      if (isAsaas && !hasAsaasConfigured()) return res.status(503).json({ error: "Asaas não configurado." });
+
+      if (!EFI_CARD_CHECKOUT_ENABLED && !isAsaas) {
+        return res.status(403).json({
+          error: "Pagamento com cartão está desativado. Utilize PIX para ativar sua assinatura.",
+          suggestPix: true,
+        });
+      }
+
+      const efi = isAsaas ? null : resolveEfiEnv();
+      if (!isAsaas && !efi) return res.status(503).json({ error: "EFI não configurado." });
 
       const purpose = String(req.body?.purpose || "onboarding").toLowerCase();
       const billingCycle: BillingCycle = normalizeBillingCycle(req.body?.billingCycle);
@@ -543,19 +708,22 @@ export function registerEfiCheckoutRoutes(app: Express, { supabaseAdmin }: Deps)
       }
 
       const paymentToken = String(req.body?.payment_token || "").trim();
-      if (!paymentToken) {
+      if (!isAsaas && !paymentToken) {
         return res.status(400).json({ error: "payment_token obrigatório." });
       }
 
       const customer = req.body?.customer || {};
       const billing = req.body?.billing_address || req.body?.billingAddress || {};
+      const registered = isAsaas && customer.useRegisteredBilling === true
+        ? await loadAsaasBillingProfile(supabaseAdmin, tenant.tenantId) : null;
 
-      const cpf = String(customer.cpf || "").replace(/\D/g, "");
+      const cpf = String(customer.cpf || registered?.cpf || "").replace(/\D/g, "");
       if (cpf.length !== 11) {
         return res.status(400).json({ error: "CPF do titular inválido (11 dígitos)." });
       }
 
-      const zipcode = String(billing.zipcode || "").replace(/\D/g, "");
+      const zipcode = String(billing.zipcode || registered?.postalCode || "").replace(/\D/g, "");
+      const addressNumber = String(billing.number || registered?.addressNumber || '').trim();
       if (zipcode.length !== 8) {
         return res.status(400).json({ error: "CEP inválido." });
       }
@@ -569,12 +737,133 @@ export function registerEfiCheckoutRoutes(app: Express, { supabaseAdmin }: Deps)
       const nome = String(customer.name || profile?.cargo || profile?.nome_terreiro || "Cliente").trim();
       const email = String(customer.email || profile?.email || tenant.email).trim();
 
+      const cleanPhone = (val: any) => String(val || "").replace(/\D/g, "");
+      const rawPhone = cleanPhone(customer.phone_number || customer.phone || registered?.phone);
+      const localPhone = rawPhone.startsWith("55") && rawPhone.length > 11 ? rawPhone.slice(2) : rawPhone;
+      const phone = localPhone;
+
       const amountCents = await resolvePremiumOnboardingAmountCents(
         supabaseAdmin,
         tenant.tenantId,
         billingCycle
       );
       auditAmountCents = amountCents;
+
+      if (isAsaas) {
+        const card = req.body?.card;
+        if (!card || !card.number || !card.expiryMonth || !card.expiryYear || !card.ccv) {
+          return res.status(400).json({ error: "Dados do cartão incompletos para processamento." });
+        }
+
+        const remoteIp = resolveClientIp(req);
+        if (!remoteIp || remoteIp === "127.0.0.1" || remoteIp === "::1") return res.status(400).json({ error: "Não foi possível validar o IP do pagador." });
+        if (!/^\d{10,11}$/.test(phone) || !addressNumber) return res.status(400).json({ error: "Complete o telefone e o número do endereço nos dados de cobrança." });
+        await recordPaymentEvent(supabaseAdmin, {
+          provider: "asaas_card",
+          externalId: paymentEventKey([tenant.tenantId, Date.now(), "requested"]),
+          tenantId: tenant.tenantId,
+          eventType: "card_requested",
+          status: "processing",
+          paymentMethod: "card",
+          amountCents,
+          billingCycle,
+          message: "Tentativa de pagamento no cartão iniciada via Asaas.",
+          metadata: { purpose },
+        });
+
+        const { customerId, error: custError } = await asaasFindOrCreateCustomer({
+          name: nome,
+          email,
+          cpfCnpj: cpf,
+          phone,
+        });
+
+        if (custError || !customerId) {
+          return res.status(400).json({ error: custError || "Erro ao registrar pagador no gateway." });
+        }
+
+        const requestId = String(req.body?.requestId || '');
+        if (!/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(requestId)) {
+          return res.status(400).json({ error: 'Atualize a página para iniciar uma tentativa segura de pagamento.' });
+        }
+        const reference = asaasCheckoutReference(tenant.tenantId, billingCycle, amountCents, requestId);
+        const { error: reserveError } = await supabaseAdmin.from('asaas_checkout_attempts').insert({
+          request_id: requestId, tenant_id: tenant.tenantId, external_reference: reference,
+        });
+        if (reserveError) {
+          if (reserveError.code !== '23505') throw new Error('Não foi possível iniciar o pagamento com segurança.');
+          const { data: attempt, error } = await supabaseAdmin.from('asaas_checkout_attempts')
+            .select('tenant_id, external_reference, charge_id').eq('request_id', requestId).single();
+          if (error || attempt?.tenant_id !== tenant.tenantId || attempt.external_reference !== reference) {
+            return res.status(409).json({ error: 'Esta tentativa não corresponde aos dados atuais do pagamento.' });
+          }
+          const prior = attempt.charge_id ? await asaasGetPayment(attempt.charge_id) : await asaasFindPaymentByReference(reference);
+          if (!prior) return res.status(409).json({ error: 'A tentativa anterior está sendo verificada. Aguarde antes de tentar novamente.' });
+          if (!attempt.charge_id) {
+            const { error: recoveryError } = await supabaseAdmin.from('asaas_checkout_attempts')
+              .update({ charge_id: prior.id }).eq('request_id', requestId);
+            if (recoveryError) throw new Error('Não foi possível recuperar a referência do pagamento. Tente verificar novamente.');
+          }
+          const confirmation = await confirmAsaasSubscriptionPayment(supabaseAdmin, prior, tenant.tenantId);
+          return res.json({ active: confirmation.paid, chargeId: prior.id, status: prior.status,
+            message: confirmation.paid ? 'Pagamento confirmado! Sua assinatura foi ativada.' : 'Pagamento em análise no Asaas. Aguarde a confirmação, sem repetir a cobrança.' });
+        }
+        const asaasResult = await asaasProcessCardPayment({
+          customerId,
+          value: amountCents / 100,
+          description: `Assinatura AxéCloud - Plano Premium (${billingCycle === "annual" ? "Anual" : "Mensal"})`,
+          card,
+          holderInfo: {
+            name: card.holderName || nome,
+            email,
+            cpfCnpj: cpf,
+            postalCode: zipcode,
+            addressNumber,
+            phone,
+          },
+          cycle: billingCycle,
+          remoteIp,
+          externalReference: reference,
+        });
+
+        if (!asaasResult.ok) {
+          await supabaseAdmin.from('asaas_checkout_attempts').delete().eq('request_id', requestId);
+          return res.status(400).json({ error: asaasResult.error || "Pagamento recusado pela operadora do cartão." });
+        }
+
+        const { error: attemptError } = await supabaseAdmin.from('asaas_checkout_attempts')
+          .update({ charge_id: asaasResult.chargeId }).eq('request_id', requestId);
+        if (attemptError) throw new Error('Pagamento enviado ao Asaas. Aguarde a confirmação antes de tentar novamente.');
+        const saved = await updateSubscriptionResilient(supabaseAdmin, tenant.tenantId, {
+          efi_charge_id: `asaas:${asaasResult.chargeId}`, payment_provider: "asaas_card",
+          pending_billing_cycle: billingCycle, updated_at: new Date().toISOString() });
+        if (saved.error) throw saved.error;
+        // Re-read the official payment and apply it atomically, shared with the webhook.
+        const confirmation = await confirmAsaasSubscriptionPayment(supabaseAdmin,
+          await asaasGetPayment(asaasResult.chargeId!), tenant.tenantId);
+        asaasResult.active = confirmation.paid;
+
+        await recordPaymentEvent(supabaseAdmin, {
+          provider: "asaas_card",
+          externalId: paymentEventKey([asaasResult.chargeId || tenant.tenantId, "created"]),
+          tenantId: tenant.tenantId,
+          eventType: "card_created",
+          status: asaasResult.active ? "paid" : "pending",
+          paymentMethod: "card",
+          amountCents,
+          billingCycle,
+          message: asaasResult.active ? "Pagamento no cartão aprovado com sucesso via Asaas." : "Aguardando confirmação do pagamento no cartão.",
+          metadata: { purpose, chargeId: asaasResult.chargeId, status: asaasResult.status },
+        });
+
+        return res.json({
+          active: asaasResult.active,
+          chargeId: asaasResult.chargeId,
+          status: asaasResult.status,
+          invoiceUrl: asaasResult.invoiceUrl,
+          message: asaasResult.active ? "Pagamento aprovado com sucesso! Sua assinatura foi ativada." : "Cobrança gerada com sucesso.",
+        });
+      }
       await recordPaymentEvent(supabaseAdmin, {
         provider: "efi_card",
         externalId: paymentEventKey([tenant.tenantId, Date.now(), "requested"]),
@@ -698,6 +987,25 @@ export function registerEfiCheckoutRoutes(app: Express, { supabaseAdmin }: Deps)
         error: suggestPix ? EFI_CARD_PIX_FALLBACK_MESSAGE : safeErrorMessage(err, "Erro ao processar cartão."),
         suggestPix,
       });
+    }
+  });
+
+  app.get('/api/v1/checkout/asaas/card/:chargeId/status', apiReadRateLimit, async (req: Request, res: Response) => {
+    try {
+      const tenant = await resolveTenantFromAuth(supabaseAdmin, req);
+      if (!tenant) return res.status(401).json({ error: 'Não autorizado' });
+      const id = String(req.params.chargeId || '');
+      if (!/^pay_[A-Za-z0-9_]+$/.test(id)) return res.status(400).json({ error: 'Cobrança inválida.' });
+      const { data: attempt, error } = await supabaseAdmin.from('asaas_checkout_attempts')
+        .select('request_id').eq('tenant_id', tenant.tenantId).eq('charge_id', id).maybeSingle();
+      if (error) return res.status(503).json({ error: 'Não foi possível consultar a tentativa de pagamento.' });
+      if (!attempt) return res.status(403).json({ error: 'Cobrança não pertence a esta conta.' });
+      const payment = await asaasGetPayment(id);
+      if (payment.billingType !== 'CREDIT_CARD') return res.status(400).json({ error: 'Esta cobrança não é de cartão.' });
+      const confirmed = await confirmAsaasSubscriptionPayment(supabaseAdmin, payment, tenant.tenantId);
+      return res.json({ paid: confirmed.paid, status: payment.deleted ? 'CANCELLED' : payment.status });
+    } catch {
+      return res.status(503).json({ error: 'Não foi possível confirmar o cartão no Asaas. Tente novamente.' });
     }
   });
 }

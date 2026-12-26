@@ -96,7 +96,7 @@ export function getWhatsAppDeliveryTrackingClient(): SupabaseClient | null {
 
 export async function beginWhatsAppDelivery(input: BeginInput): Promise<TrackedDelivery | null> {
   const sb = trackingClient;
-  if (!sb) return null;
+  if (!sb) {if(input.idempotencyKey)throw Error("Registro seguro do disparo indisponível");return null;}
 
   const phone = String(input.recipientPhone || "").replace(/\D/g, "");
   if (!phone) return null;
@@ -116,7 +116,9 @@ export async function beginWhatsAppDelivery(input: BeginInput): Promise<TrackedD
     retry_of_id: input.retryOfId || null,
     requested_by: input.requestedBy || null,
     attempt_number: Math.max(1, Number(input.attemptNumber || 1)),
-    request_payload: input.requestPayload || {},
+    request_payload: /^(dados_acesso|credentials|guia_membro|conta_ativa)$/.test(String(input.source || ''))
+      || /^(conta_membro_|acesso_membro_)/.test(String(input.templateName || ''))
+      ? { redacted: true, reason: 'member_credentials' } : input.requestPayload || {},
     metadata: input.metadata || {},
     queued_at: now(),
     updated_at: now(),
@@ -142,6 +144,7 @@ export async function beginWhatsAppDelivery(input: BeginInput): Promise<TrackedD
     if (!isTableUnavailable(error)) {
       console.error("[whatsapp-delivery] fila nao gravada:", error.message);
     }
+    if(input.idempotencyKey)throw Error("Não foi possível registrar este disparo com segurança. Nenhuma mensagem foi enviada.");
     return null;
   }
 

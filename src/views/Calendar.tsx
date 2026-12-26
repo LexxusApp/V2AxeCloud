@@ -34,6 +34,7 @@ import BodyPortal from '../components/BodyPortal';
 import FilhoGirasExperience from '../components/filho/FilhoGirasExperience';
 import { reportFeatureFailureClient } from '../lib/telemetryClient';
 import { showHouseToast } from '../lib/houseToast';
+import { giraWhatsAppFeedback } from '../lib/giraWhatsAppFeedback';
 
 function parseEventDateSafe(rawDate?: string | null): Date {
   if (!rawDate) return new Date();
@@ -93,106 +94,6 @@ function fileToBase64(file: File): Promise<string> {
     reader.onerror = () => reject(new Error('Falha ao ler o arquivo'));
     reader.readAsDataURL(file);
   });
-}
-
-type EventWhatsAppFeedback = {
-  sent: number;
-  errors: number;
-  eligible: number;
-  status: 'sent' | 'partial' | 'no_recipients' | 'channel_offline' | 'disabled' | 'failed' | 'queued';
-};
-
-function formatGiraWhatsAppFeedback(whatsapp?: EventWhatsAppFeedback): {
-  message: string;
-  type: 'success' | 'info' | 'error';
-} {
-  if (!whatsapp) {
-    return { message: 'Gira marcada na agenda.', type: 'success' };
-  }
-  switch (whatsapp.status) {
-    case 'queued':
-      return {
-        message: 'Gira marcada. Os avisos WhatsApp estão sendo enviados à corrente.',
-        type: 'success',
-      };
-    case 'sent':
-      return {
-        message: `Gira marcada. Aviso enviado para ${whatsapp.sent} pessoa${whatsapp.sent === 1 ? '' : 's'} da corrente.`,
-        type: 'success',
-      };
-    case 'partial':
-      return {
-        message: `Gira marcada. Aviso enviado: ${whatsapp.sent} ok, ${whatsapp.errors} falha(s) (números sem WhatsApp ou incorretos).`,
-        type: 'info',
-      };
-    case 'no_recipients':
-      return {
-        message:
-          'Gira marcada. Cadastre números com DDD nos filhos ativos para enviar avisos automáticos via WhatsApp.',
-        type: 'info',
-      };
-    case 'channel_offline':
-      return {
-        message: 'Gira marcada. WhatsApp desconectado — reconecte em Configurações para disparar avisos.',
-        type: 'info',
-      };
-    case 'disabled':
-      return {
-        message: 'Gira marcada. Avisos automáticos de gira estão desativados nas configurações.',
-        type: 'info',
-      };
-    case 'failed':
-      return {
-        message: `Gira marcada, mas o WhatsApp não pôde enviar (${whatsapp.errors} erro${whatsapp.errors === 1 ? '' : 's'}).`,
-        type: 'error',
-      };
-    default:
-      return { message: 'Gira marcada na agenda.', type: 'success' };
-  }
-}
-
-function formatAvisoWhatsAppFeedback(whatsapp?: EventWhatsAppFeedback): {
-  message: string;
-  type: 'success' | 'info' | 'error';
-} {
-  if (!whatsapp) {
-    return { message: 'Aviso enviado.', type: 'success' };
-  }
-  switch (whatsapp.status) {
-    case 'sent':
-      return {
-        message: `WhatsApp enviado com sucesso para ${whatsapp.sent} filho${whatsapp.sent === 1 ? '' : 's'}.`,
-        type: 'success',
-      };
-    case 'partial':
-      return {
-        message: `WhatsApp: ${whatsapp.sent} enviado(s). ${whatsapp.errors} número(s) falharam (verifique se os contatos têm WhatsApp ativo).`,
-        type: 'info',
-      };
-    case 'no_recipients':
-      return {
-        message:
-          'Nenhum aviso enviado: não há filhos ativos com telefone WhatsApp válido na corrente.',
-        type: 'info',
-      };
-    case 'channel_offline':
-      return {
-        message: 'Canal WhatsApp desconectado. Reconecte o WhatsApp em Configurações.',
-        type: 'error',
-      };
-    case 'disabled':
-      return {
-        message: 'Avisos de gira estão desativados nas configurações do WhatsApp.',
-        type: 'info',
-      };
-    case 'failed':
-      return {
-        message: `Não foi possível enviar via WhatsApp (${whatsapp.errors} falha${whatsapp.errors === 1 ? '' : 's'}). Verifique a conexão em Configurações.`,
-        type: 'error',
-      };
-    default:
-      return { message: 'Aviso enviado.', type: 'success' };
-  }
 }
 
 function CalendarToast({ toast }: { toast: { message: string; type: 'success' | 'info' | 'error' } | null }) {
@@ -911,7 +812,7 @@ export default function Calendar({ user, userRole, tenantData, setActiveTab }: C
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || 'Falha ao enviar WhatsApp');
-      setToast(formatAvisoWhatsAppFeedback(data.whatsapp as EventWhatsAppFeedback | undefined));
+      setToast(giraWhatsAppFeedback(data));
       setNotifyChannelEvent(null);
       setNotifyChannel(null);
     } catch (error: any) {
@@ -1325,7 +1226,7 @@ export default function Calendar({ user, userRole, tenantData, setActiveTab }: C
         const { showHouseToast } = await import('../lib/houseToast');
         showHouseToast('Gira atualizada na agenda');
       } else {
-        const feedback = formatGiraWhatsAppFeedback(result.whatsapp as EventWhatsAppFeedback | undefined);
+        const feedback = giraWhatsAppFeedback(result, true);
         const { showHouseToast } = await import('../lib/houseToast');
         showHouseToast(feedback.message, feedback.type);
       }
@@ -2208,13 +2109,17 @@ export default function Calendar({ user, userRole, tenantData, setActiveTab }: C
                   onClick={async () => {
                     setIsDeleting(true);
                     try {
-                      const response = await authFetch(`/api/events/${itemToDelete.id}`, {
+                      const response = await authFetch(`/api/events/${itemToDelete.id}?tenantId=${encodeURIComponent(effectiveTenantId)}`, {
                         method: 'DELETE',
                       });
-                      if (response.ok) fetchEvents();
+                      if (!response.ok) {
+                        const data = await response.json().catch(() => ({}));
+                        throw new Error(data.error || 'Não foi possível excluir a gira.');
+                      }
+                      await fetchEvents();
                       setItemToDelete(null);
                     } catch (err) {
-                      console.error('Error deleting item:', err);
+                      showHouseToast(err instanceof Error ? err.message : 'Não foi possível excluir a gira.', 'error');
                     } finally {
                       setIsDeleting(false);
                     }

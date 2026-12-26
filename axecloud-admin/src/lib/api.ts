@@ -30,7 +30,17 @@ export function isApiUnreachable(e: unknown): boolean {
 
 export function getAccessToken(): string | null {
   try {
-    return localStorage.getItem(TOKEN_KEY);
+    const raw = localStorage.getItem(TOKEN_KEY);
+    if (!raw) return null;
+    try {
+      const payload = raw.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+      const decoded = JSON.parse(atob(payload));
+      if (decoded?.ref === 'vlaojhfwhqmwudqsumpi' || decoded?.iss?.includes('vlaojhfwhqmwudqsumpi')) {
+        localStorage.removeItem(TOKEN_KEY);
+        return null;
+      }
+    } catch {}
+    return raw;
   } catch {
     return null;
   }

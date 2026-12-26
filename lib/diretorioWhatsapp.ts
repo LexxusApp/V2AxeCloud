@@ -33,15 +33,38 @@ export function resolveDiretorioWhatsapp(explicitWhatsapp: unknown, telefone: un
  * disponibilizam o canal direto para a casa.
  */
 export function resolveDiretorioPublicWhatsapp(row: Record<string, unknown>): string | null {
+  if (row.whatsappDisponivel === false) return null;
   return resolveDiretorioWhatsapp(row.whatsapp_atendimento || row.whatsapp, row.telefone);
 }
 
 export function buildDiretorioWhatsappHref(
-  profile: { nome: string; gerenciada?: boolean; verificada?: boolean; whatsapp?: string | null; telefone?: string | null },
+  profile: { nome: string; slug?: string; gerenciada?: boolean; verificada?: boolean; whatsappDisponivel?: boolean; whatsapp?: string | null; telefone?: string | null },
   preferred?: string | null,
 ): string | null {
+  if (profile.whatsappDisponivel === false) return null;
   const phone = normalizeBrazilianPhone(preferred || profile.whatsapp || profile.telefone);
   if (!phone) return null;
+  if (profile.slug && profile.gerenciada) return '/api/v1/public/diretorio/terreiro/' + encodeURIComponent(profile.slug) + '/contato';
   const message = `Olá! Conheci o ${profile.nome} através do AxéCloud Gestão de Terreiros e gostaria de receber mais informações sobre giras e atendimentos.`;
   return 'https://wa.me/' + phone + '?text=' + encodeURIComponent(message);
+}
+
+const WHATSAPP_OPEN_MINUTE_BRT = 8 * 60 + 30;
+const WHATSAPP_CLOSE_MINUTE_BRT = 22 * 60;
+
+/**
+ * Libera o botão público de WhatsApp no diretório apenas entre 08:30 e 21:59 (horário de Brasília),
+ * ocultando-o das 22:00 às 08:30 para evitar contatos na madrugada.
+ */
+export function isDiretorioWhatsappOpen(now: Date = new Date()): boolean {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/Sao_Paulo",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(now);
+  const hour = Number(parts.find((p) => p.type === "hour")?.value ?? 0) % 24;
+  const minute = Number(parts.find((p) => p.type === "minute")?.value ?? 0);
+  const totalMinutes = hour * 60 + minute;
+  return totalMinutes >= WHATSAPP_OPEN_MINUTE_BRT && totalMinutes < WHATSAPP_CLOSE_MINUTE_BRT;
 }

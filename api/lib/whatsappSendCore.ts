@@ -1,3 +1,10 @@
+import { createMemberAccessLink } from './memberAccessLink.js';
+import {sendGiraOnce,GIRA_DELIVERY_DUPLICATE} from './giraDeliveryDedup.js';
+import {deferNightOutbound,type DeferredDelivery} from './nightOutbound.js';
+import {nightModeState,essentialNightMessage} from '../../lib/nightMode.js';
+import { hasMemberAccessPassword, memberPasswordForDelivery } from './memberAccessPassword.js';
+import {assertMemberMonthlyCollectionAllowed} from './memberMonthlyExemption.js';
+import {assertTenantDispatchAllowed} from './tenantDispatchPolicy.js';
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { format, parseISO } from "date-fns";
 import {
@@ -46,7 +53,7 @@ import {
 } from "./whatsappMetaCloud.js";
 import { formatFilhoMatricula } from "../../lib/filhoMatricula.js";
 import { filhoSenhaFromCpf, isValidFilhoCpfCadastro, isWeakFilhoSenha } from "../../lib/brCpf.js";
-import { normalizeBrWhatsAppMsisdn } from "../../src/lib/whatsappPhone.js";
+import { normalizeBrWhatsAppMsisdn, previewBrWhatsAppMsisdn } from "../../src/lib/whatsappPhone.js";
 
 export type WhatsAppSendInput = {
   tenantId: string;
@@ -180,6 +187,7 @@ function messageIncludesCredentials(
   const senha = String(variables?.senha_acesso || "").trim();
   if (!loginId) return false;
   const hasLogin = body.includes(loginId);
+  if (variables?.member_access_link) return hasLogin && body.includes(String(variables.member_access_link));
   const hasSenha = senha ? body.includes(senha) : /\bsenha\b/i.test(body);
   return hasLogin && hasSenha;
 }
@@ -193,8 +201,9 @@ function buildCredentialsAccessBlock(variables: Record<string, string | number>)
   const loginLine = email
     ? `Login: ${email} (ou WhatsApp / Registro: ${loginId})`
     : `Login: seu WhatsApp ou Registro (${loginId})`;
+  if (variables.member_access_link) return `\n\n🔐 *Seu acesso ao AxéCloud:*\n${loginLine}\nEntrar: ${variables.member_access_link}\nLink temporário de uso único. Abra o link e defina sua nova senha para entrar.`;
   return (
-    `\n\n🔐 *Seus Dados de Acesso:*\n${loginLine}\nSenha (6 primeiros dígitos do CPF): ${senha}\nEntrar: ${loginUrl}` +
+    `\n\n🔐 *Seus Dados de Acesso:*\n${loginLine}\nSenha: ${senha}\nEntrar: ${loginUrl}` +
     `\n\nNo app: giras, mensalidade, obrigações, recados e chat com a casa.` +
     `\nGuia: https://axecloud.com.br/instrucoes/membro`
   );
@@ -291,12 +300,13 @@ async function enrichBoasVindasVariables(
     ...variables,
     nome_sistema: variables.nome_sistema || "AxéCloud",
     login_url: loginUrl,
+    member_access_link: '',
   };
   if (!filhoId) return base;
 
   const { data: filho, error } = await sb
     .from("filhos_de_santo")
-    .select("id, nome, cpf, tenant_id, lider_id, data_entrada, email")
+    .select("id, nome, cpf, tenant_id, lider_id, data_entrada, email, whatsapp_phone, user_id, status")
     .eq("id", filhoId)
     .maybeSingle();
   if (error) throw error;
@@ -304,10 +314,24 @@ async function enrichBoasVindasVariables(
 
   await assertFilhoBelongsToTerreiro(sb, leaderId, filho);
 
+  if (!String(variables.senha_acesso || '').trim()) {
+    const link = await createMemberAccessLink(sb, filho);
+    return { ...base, nome_filho: String(filho.nome || ''),
+      filho_login_id: formatFilhoMatricula(String(filho.id), filho.data_entrada),
+      member_access_link: link, login_url: link, senha_acesso: '', senha_personalizada: 0, codigo_cpf: '',
+      whatsapp_filho: String(filho.whatsapp_phone || '').trim(),
+      email_filho: String(filho.email || '').trim() };
+  }
   const cpfDigits = String(filho.cpf || "").replace(/\D/g, "");
+  if (await hasMemberAccessPassword(sb, String(filho.id))) {
+    return { ...base, nome_filho: variables.nome_filho || String(filho.nome || ''),
+      filho_login_id: formatFilhoMatricula(String(filho.id), filho.data_entrada),
+      senha_acesso: await memberPasswordForDelivery(sb, String(filho.id), variables.senha_acesso), senha_personalizada: 1, codigo_cpf: '',
+      email_filho: String(filho.email || '').trim() };
+  }
   if (!isValidFilhoCpfCadastro(cpfDigits)) {
     throw httpError(
-      "Senha/CPF do filho inválido. No cadastro informe os 6 dígitos usados como senha de acesso (evite 000000, 123456…).",
+      "Defina a senha do membro em Senha e acesso antes de enviar os dados.",
       400
     );
   }
@@ -421,9 +445,12 @@ async function sendMetaTemplateMessage(
     zelador?: string;
     metaTemplateName?: string | null;
   }
-): Promise<{ messageId?: string }> {
-  const templateName =
-    String(opts?.metaTemplateName || "").trim() || resolveMetaTemplateName(tipo);
+): Promise<{ messageId?: string } | DeferredDelivery> {
+  const templateName = tipo.trim().toLowerCase() === 'aviso_gira'
+    ? resolveMetaTemplateName('aviso_gira')
+    : variables?.senha_personalizada
+      ? 'conta_membro_cadastro_axc'
+      : String(opts?.metaTemplateName || "").trim() || resolveMetaTemplateName(tipo);
   const language = resolveMetaTemplateLanguage();
   const mergedVars: Record<string, string | number> = {
     ...(variables || {}),
@@ -442,28 +469,38 @@ async function sendMetaTemplateMessage(
     filhoId: opts?.filhoId,
   });
 
+  const tracking={tenantId:opts?.tenantId,source:tipo,metadata:{tipo,filhoId:opts?.filhoId,eventId:variables?.event_id||null,financeiroId:variables?.financeiro_id||variables?.transaction_id||variables?.mensalidade_id||null}};
+  const deferred=await deferNightOutbound({kind:isMetaCloudDirectConfigured()?'meta_template':'evolution_template',recipient:phone,
+    payload:{templateName,language,components,instanceName:CONSOLE_ADMIN_INSTANCE_NAME},tracking,template:templateName},opts?.sb);
+  if(deferred)return deferred;
+  const deliverOnce = (send:()=>Promise<{messageId?:string}>) => tipo.trim().toLowerCase()==='aviso_gira'
+    ? sendGiraOnce(opts?.sb,{tenantId:opts?.tenantId,eventId:String(variables?.event_id||''),phone,memberId:opts?.filhoId},send)
+    : send();
+
   try {
     if (isMetaCloudDirectConfigured()) {
       // Ritmo por terreiro: campanhas (aviso_gira, mural, broadcast) esperam a vez
       // do próprio tenant sem atrasar envios de outros terreiros.
       await waitTenantSendSlot(opts?.tenantId, tipo);
-      const out = await sendMetaCloudTemplate(phone, templateName, language, components,{tenantId:opts?.tenantId,source:tipo,idempotencyKey:opts?.tenantId&&variables?.__dispatchKey?'tenant:'+opts.tenantId+':'+String(variables.__dispatchKey):undefined,metadata:{tipo,filhoId:opts?.filhoId}});
+      if(opts?.sb)await assertTenantDispatchAllowed(opts.sb,opts.tenantId,tipo);
+      const out = await deliverOnce(()=>sendMetaCloudTemplate(phone, templateName, language, components,{tenantId:opts?.tenantId,source:tipo,idempotencyKey:opts?.tenantId&&variables?.__dispatchKey?'tenant:'+opts.tenantId+':'+String(variables.__dispatchKey):undefined,metadata:{tipo,filhoId:opts?.filhoId,eventId:variables?.event_id||null}}));
       console.log(`[WHATSAPP] template Meta direct (${templateName}) → ${phone.slice(0, 4)}…`);
       return out;
     }
 
     await ensureOfficialWhatsAppReady();
-    const out = await sendEvolutionTemplateQueued(
+    const out = await deliverOnce(()=>sendEvolutionTemplateQueued(
       CONSOLE_ADMIN_INSTANCE_NAME,
       phone,
       templateName,
       language,
       components,
       { ...meta, sb: opts?.sb, skipSendWindow: true }
-    );
+    ));
     console.log(`[WHATSAPP] template Evolution (${templateName}) → ${phone.slice(0, 4)}…`);
     return out;
   } catch (err) {
+    if((err as any)?.code===GIRA_DELIVERY_DUPLICATE)throw err;
     console.error(
       `[WHATSAPP] template Meta falhou (${templateName}):`,
       err instanceof Error ? err.message : err
@@ -490,7 +527,7 @@ async function sendCredentialsFollowUpMessage(
   });
 
   if (isMetaCloudDirectConfigured()) {
-    const out = await sendMetaCloudText(phone, safeText);
+    const out = await sendMetaCloudText(phone, safeText,{tenantId:opts?.tenantId,source:tipo,metadata:{tipo,filhoId:opts?.filhoId}});
     console.log(`[WHATSAPP] credenciais Meta direct (texto livre) → ${phone.slice(0, 4)}…`);
     return out;
   }
@@ -642,10 +679,12 @@ export async function logAndSendWhatsApp(
     idTerreiro: string;
     zelador?: string;
   }
-): Promise<{ messageId?: string; externalId: string }> {
-  await ensureOfficialWhatsAppReady();
+): Promise<{ messageId?: string; externalId: string;queued?:boolean }> {
+  await assertMemberMonthlyCollectionAllowed(sb, input.tipo, input.filhoId);
+  if(!nightModeState().active||essentialNightMessage(input.tipo))await ensureOfficialWhatsAppReady();
 
   const { tipo, phone, message, deliverableText, filhoId, tenantId, metaTemplateName } = input;
+  await assertTenantDispatchAllowed(sb,tenantId,tipo);
   const zelador = resolveZeladorFromVariables(input.variables, input.zelador);
   const variables = input.variables || {};
   const useCredentialsTwoStep = usesCredentialsTwoStepFlow(tipo);
@@ -690,7 +729,7 @@ export async function logAndSendWhatsApp(
     plannedSends: useTransmissaoTwoStep ? 2 : 1,
   });
 
-  let sent: { messageId?: string };
+  let sent: { messageId?: string;queued?:boolean;nightQueueId?:string };
   if (useCredentialsTwoStep) {
     sent = await sendCredentialsAccessPair(
       phone,
@@ -752,17 +791,17 @@ export async function logAndSendWhatsApp(
     auditMessage = appendFingerprintMarker(auditMessage, fingerprint);
   }
 
-  const externalId = messageId || `msg_${Math.random().toString(36).substr(2, 9)}`;
+  const externalId = messageId || (sent.queued?'night_'+sent.nightQueueId:`msg_${Math.random().toString(36).substr(2, 9)}`);
   await sb.from("whatsapp_logs").insert({
     tenant_id: tenantId,
     filho_id: filhoId || null,
     tipo,
     telefone: phone,
     mensagem: auditMessage,
-    status: "sent",
+    status: sent.queued ? "queued" : tipo === "aviso_gira" && !messageId ? "unknown" : "sent",
     external_id: externalId,
   });
-  return { messageId, externalId };
+  return { messageId, externalId,queued:sent.queued };
 }
 
 export async function sendWhatsAppForTenant(
@@ -793,6 +832,7 @@ export async function sendWhatsAppForTenant(
   }
 
   if (isCredentialsAccessTemplate(input.tipo) && filhoId) {
+    await assertTenantDispatchAllowed(sb, input.tenantId, input.tipo);
     await assertDadosAcessoCooldown(sb, input.tenantId, filhoId);
   }
 
@@ -862,7 +902,7 @@ export async function broadcastWhatsAppForTenant(
   const targets = (filhos || []).filter((f) => {
     const st = String(f.status || "Ativo").trim().toLowerCase();
     if (st === "inativo" || st === "desligado" || st === "falecido") return false;
-    return String(f.whatsapp_phone || "").replace(/\D/g, "").length >= 10;
+    return Boolean(previewBrWhatsAppMsisdn(String(f.whatsapp_phone || "")));
   });
 
   const seenPhones = new Set<string>();
@@ -971,7 +1011,7 @@ export async function broadcastWhatsAppForTenant(
   return { sent, failed, total: shuffled.length, lastError };
 }
 
-/** Reenvia dados de acesso (registro, senha CPF, link) para filhos com WhatsApp. */
+/** Reenvia o link para o próprio membro definir a senha, sem exigir CPF ou senha anterior. */
 export async function resendDadosAcessoWhatsAppForTenant(
   sb: SupabaseClient,
   tenantId: string
@@ -994,22 +1034,16 @@ export async function resendDadosAcessoWhatsAppForTenant(
   if (error) throw error;
 
   let skippedNoPhone = 0;
-  let skippedNoCpf = 0;
+  const skippedNoCpf = 0; // Campo mantido para compatibilidade com clientes anteriores.
   const eligible: NonNullable<typeof filhos> = [];
 
   for (const f of filhos || []) {
     const st = String(f.status || "Ativo").trim().toLowerCase();
     if (st === "inativo" || st === "desligado" || st === "falecido") continue;
 
-    const hasPhone = String(f.whatsapp_phone || "").replace(/\D/g, "").length >= 10;
+    const hasPhone = Boolean(previewBrWhatsAppMsisdn(String(f.whatsapp_phone || "")));
     if (!hasPhone) {
       skippedNoPhone += 1;
-      continue;
-    }
-
-    const cpfDigits = String(f.cpf || "").replace(/\D/g, "");
-    if (!isValidFilhoCpfCadastro(cpfDigits) || isWeakFilhoSenha(cpfDigits.slice(0, 6))) {
-      skippedNoCpf += 1;
       continue;
     }
 

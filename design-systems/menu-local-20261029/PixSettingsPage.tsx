@@ -10,6 +10,7 @@ import {
   Wallet,
 } from "lucide-react";
 import { financialMoney as money, parseFinancialAmount } from "./finance";
+import { normalizePixKey } from "../../src/lib/pixPayload";
 import "./pix-settings.css";
 
 export type DemoPix = {
@@ -35,17 +36,7 @@ const keyTypes: Record<string, string> = {
   random: "Chave aleatória",
 };
 function validKey(type: string, key: string) {
-  const digits = key.replace(/\D/g, "");
-  if (type === "email") return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(key);
-  if (type === "cpf" || type === "cnpj")
-    return (
-      digits.length === (type === "cpf" ? 11 : 14) && !/^(\d)\1+$/.test(digits)
-    );
-  if (type === "phone")
-    return /^\+55\d{10,11}$/.test(key.replace(/[\s()-]/g, ""));
-  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
-    key,
-  );
+  try { normalizePixKey(key, type); return true; } catch { return false; }
 }
 export default function PixSettingsPage({
   saved,
@@ -71,6 +62,7 @@ export default function PixSettingsPage({
     Number(draft.day) <= 31 &&
     Number.isInteger(Number(draft.day));
   const steps = [keyDone, accountDone, contributionDone];
+
   function update(field: keyof DemoPix, value: string) {
     setDraft((d) => ({ ...d, [field]: value }));
     setError("");
@@ -99,7 +91,7 @@ export default function PixSettingsPage({
     }
     const config = {
       ...draft,
-      key: draft.key.trim(),
+      key: normalizePixKey(draft.key, draft.keyType),
       beneficiary: draft.beneficiary.trim(),
     };
     saveLock.current = true;

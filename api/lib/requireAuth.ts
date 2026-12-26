@@ -1,5 +1,6 @@
 import type { SupabaseClient, User } from "@supabase/supabase-js";
 import { verifyUser } from "./verifyUser.js";
+import {setNightActor} from './nightOutbound.js';
 
 export function getBearerToken(req: { headers?: Record<string, string | string[] | undefined> }): string {
   const raw = req.headers?.authorization || req.headers?.Authorization;
@@ -37,6 +38,7 @@ export async function requireAuthOrRespond(
       res.status(result.status).json({ error: result.error });
       return null;
     }
+    setNightActor(result.user.id);
     return result.user;
   } catch {
     res.status(401).json({ error: "Sessão inválida" });

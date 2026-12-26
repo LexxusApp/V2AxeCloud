@@ -7,6 +7,8 @@ import {
 } from './legalTerms';
 import {
   collectRememberedLoginEmailFromStorage,
+  readRememberLoginPreference,
+  writeRememberLoginPreference,
   restoreRememberedLoginEmailToStorage,
   collectRememberedMemberLoginFromStorage,
   restoreRememberedMemberLoginToStorage,
@@ -58,6 +60,7 @@ export async function performFastLogout(): Promise<void> {
 
   const preservedLegalAcceptance = collectLegalAcceptanceFromStorage();
   const preservedRememberEmail = collectRememberedLoginEmailFromStorage();
+  const preservedRememberPreference = readRememberLoginPreference();
   const preservedRememberMember = collectRememberedMemberLoginFromStorage();
   const preservedUiPrefs = collectClientUiPrefsFromStorage();
 
@@ -70,6 +73,7 @@ export async function performFastLogout(): Promise<void> {
       localStorage.setItem('axecloud_version', SYSTEM_VERSION);
       restoreLegalAcceptanceToStorage(preservedLegalAcceptance);
       restoreRememberedLoginEmailToStorage(preservedRememberEmail);
+      writeRememberLoginPreference(preservedRememberPreference);
       restoreRememberedMemberLoginToStorage(preservedRememberMember);
       restoreClientUiPrefsToStorage(preservedUiPrefs);
     } catch {
@@ -118,6 +122,7 @@ export async function emergencyAuthCircuitBreaker(): Promise<void> {
   }
   const preservedLegalAcceptance = collectLegalAcceptanceFromStorage();
   const preservedRememberEmail = collectRememberedLoginEmailFromStorage();
+  const preservedRememberPreference = readRememberLoginPreference();
   const preservedRememberMember = collectRememberedMemberLoginFromStorage();
   const preservedUiPrefs = collectClientUiPrefsFromStorage();
 
@@ -129,6 +134,7 @@ export async function emergencyAuthCircuitBreaker(): Promise<void> {
       localStorage.setItem('axecloud_version', SYSTEM_VERSION);
       restoreLegalAcceptanceToStorage(preservedLegalAcceptance);
       restoreRememberedLoginEmailToStorage(preservedRememberEmail);
+      writeRememberLoginPreference(preservedRememberPreference);
       restoreRememberedMemberLoginToStorage(preservedRememberMember);
       restoreClientUiPrefsToStorage(preservedUiPrefs);
     } catch {

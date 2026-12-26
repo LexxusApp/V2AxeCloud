@@ -9,6 +9,7 @@ import { fetchPublicTerreiro, tradicaoLabel, type PublicTerreiro } from '../../l
 import { ROUTES } from '../../lib/routes';
 import { marketingHref } from '../../lib/appHref';
 import { DirectoryManagementCta } from '../../components/portal/DirectoryManagementCta';
+import { isDiretorioWhatsappOpen } from '../../../lib/diretorioWhatsapp';
 
 function slugFromPath(): string {
   const parts = window.location.pathname.replace(/\/+$/, '').split('/');
@@ -22,6 +23,12 @@ export default function TerreiroProfilePage() {
   const [terreiro, setTerreiro] = useState<PublicTerreiro | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [whatsappOpen, setWhatsappOpen] = useState(() => isDiretorioWhatsappOpen());
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setWhatsappOpen(isDiretorioWhatsappOpen()), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
   const slug = slugFromPath();
 
   useEffect(() => {
@@ -111,7 +118,7 @@ export default function TerreiroProfilePage() {
                   <Calendar className="h-4 w-4" />
                   Eventos públicos
                 </a>
-                {terreiro.gerenciada && terreiro.whatsapp ? (
+                {terreiro.gerenciada && terreiro.whatsapp && whatsappOpen ? (
                   <a
                     href={`https://wa.me/55${terreiro.whatsapp.replace(/\D/g, '')}`}
                     target="_blank"

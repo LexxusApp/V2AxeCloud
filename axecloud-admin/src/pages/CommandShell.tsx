@@ -13,8 +13,6 @@ import { supabase } from "@/lib/supabase";
 import { apiJson, setAccessToken } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { admin, auditStatusBadgeClass, eventTypeBadgeClass } from "@/lib/adminTheme";
-import { SUPPORT_ADMIN_AUDIENCE, useSupportRealtime } from "../../../src/hooks/useSupportRealtime";
-import { SupportDesk } from "../../../src/components/support/SupportDesk";
 import { WhatsAppPanel } from "./WhatsAppPanel";
 import { WhatsAppInboxPanel } from "./WhatsAppInboxPanel";
 import { TenantDrawer } from "./TenantDrawer";
@@ -34,6 +32,9 @@ import { VisitorsPanel } from "./VisitorsPanel";
 import { ProspectingDashboard } from "./prospecting/ProspectingDashboard";
 import { PaymentsPanel } from "./PaymentsPanel";
 import { TenantFailuresPanel } from "./TenantFailuresPanel";
+import { MaintenanceNoticePanel } from "./MaintenanceNoticePanel";
+import { SUPPORT_ADMIN_AUDIENCE, useSupportRealtime } from "../../../src/hooks/useSupportRealtime";
+import { SupportDesk } from "../../../src/components/support/SupportDesk";
 
 type Tab = AdminNavTab;
 
@@ -624,9 +625,10 @@ export function CommandShell({ session }: { session: Session }) {
         )}
         {tab === "demo" && <DemoAccountPanel />}
         {tab === "failures" && <TenantFailuresPanel onMessage={setMsg} />}
-        {tab === "support" && <SupportDesk admin request={apiJson} activityVersion={supportActivity} />}
         {tab === "payments" && <PaymentsPanel />}
         {tab === "plans" && <PlansEditor initial={plansCatalog} />}
+        {tab === "support" && <SupportDesk admin request={apiJson} activityVersion={supportActivity} />}
+        {tab === "maintenance" && <MaintenanceNoticePanel />}
         {tab === "whatsapp" && <WhatsAppPanel />}
         {tab === "wa-inbox" && <WhatsAppInboxPanel />}
         {tab === "growth" && <ProspectingDashboard />}

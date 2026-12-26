@@ -1,0 +1,22 @@
+.member-finance { min-width: 0; color: var(--ink, #143025); }
+.member-finance .member-finance-summary { display: flex; align-items: center; justify-content: space-between; gap: 24px; margin: 24px 0 30px; padding: 22px 24px; border: 1px solid #dce5d5; border-radius: 12px; background: #f0f4ec; }
+.member-finance .member-finance-summary > div { display: grid; gap: 8px; min-width: 0; }
+.member-finance .member-finance-summary span { font-size: 13px; line-height: 1.5; color: #52664e; }
+.member-finance .member-finance-summary strong { display: block; font-size: clamp(26px, 3vw, 32px); line-height: 1.2; font-weight: 700; letter-spacing: -.025em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.member-finance .member-finance-summary > svg { flex: none; color: #52664e; }
+.member-finance .member-finance-heading { margin: 28px 0 8px; font-size: 16px; font-weight: 600; line-height: 1.5; }
+.member-finance .member-finance-record { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 24px; padding: 18px 0; border-bottom: 1px solid #e0e7d7; font-size: 14px; line-height: 1.6; }
+.member-finance .member-finance-record > div { display: grid; gap: 5px; min-width: 0; }
+.member-finance .member-finance-record strong { font-weight: 600; overflow-wrap: anywhere; }
+.member-finance .member-finance-record > div > strong::first-letter { text-transform: uppercase; }
+.member-finance .member-finance-record small { display: block; color: #66765c; font-size: 12px; line-height: 1.65; overflow-wrap: anywhere; }
+.member-finance .member-finance-record > span { display: grid; gap: 5px; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+.member-finance .member-finance-record.paid > span { color: #1d6845; }
+.member-finance .member-finance-record.pending > span { color: #87610d; }
+.member-finance .member-finance-record .member-finance-status { color: inherit; font-weight: 400; }
+.member-finance .member-finance-reference { margin: 0; padding: 10px 0 18px; color: #66765c; font-size: 13px; line-height: 1.7; }
+@media (max-width: 480px) {
+ .member-finance .member-finance-summary { margin-top: 20px; padding: 18px; gap: 16px; }
+ .member-finance .member-finance-record { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+ .member-finance .member-finance-record > span { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 14px; text-align: left; }
+}

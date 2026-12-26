@@ -54,9 +54,9 @@ async function authHeaders(): Promise<Record<string, string>> {
 }
 
 export default function SubscriptionRenewCheckout() {
-  const { premium: catalogPrice, plans } = usePlansCatalog();
   const billingCycle = readBillingFromUrl();
   const [tenantId, setTenantId] = useState('');
+  const { premium: catalogPrice, plans } = usePlansCatalog({ tenantId: tenantId || "" });
   const [ctx, setCtx] = useState<RenewContext | null>(null);
   const [amountLabel, setAmountLabel] = useState('');
   const [loading, setLoading] = useState(true);
@@ -90,7 +90,7 @@ export default function SubscriptionRenewCheckout() {
         setTenantId(resolvedTenant);
 
         const [cfgRes, ctxRes] = await Promise.all([
-          authFetch(`/api/v1/checkout/efi/config?billingCycle=${billingCycle}`, {
+          authFetch(`/api/v1/checkout/efi/config?billingCycle=${billingCycle}&tenantId=${encodeURIComponent(resolvedTenant)}`, {
             cache: 'no-store',
             headers: await authHeaders(),
           }),

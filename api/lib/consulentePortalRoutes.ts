@@ -1,3 +1,7 @@
+import { radarWriteRateLimit } from './radarWriteRateLimit.js';
+import { randomUUID } from 'node:crypto';
+import { publicStorageUrl } from './publicStorageUrl.js';
+import { getRuntimePublicConfig } from './runtimePublicConfig.js';
 import {resolveDelegatedModuleTenant} from './delegatedAccess.js';
 import { randomBytes } from "crypto";
 import type { Express, Request, Response } from "express";
@@ -420,10 +424,7 @@ export function registerConsulentePortalRoutes(app: Express, deps: Deps) {
       const galleryPhotoUrls = body.galleryPhotoUrls === undefined
         ? validPublicGallery(current.gallery_photo_urls)
         : validPublicGallery(body.galleryPhotoUrls);
-      if (nome.length < 3) return res.status(400).json({ error: "Informe o nome público da casa." });
-      if (endereco.length < 8) return res.status(400).json({ error: "Informe o endereço completo." });
-      if (cidade.length < 2) return res.status(400).json({ error: "Informe a cidade." });
-      if (!/^[A-Z]{2}$/.test(estado)) return res.status(400).json({ error: "Informe uma UF válida." });
+      if (estado && !/^[A-Z]{2}$/.test(estado)) return res.status(400).json({ error: "Informe uma UF válida." });
       if (body.linkMaps && !linkMaps) return res.status(400).json({ error: "Informe um link válido do Google Maps." });
       if (body.instagramUrl && !instagramUrl) return res.status(400).json({ error: "Informe um perfil válido do Instagram." });
       if (body.coverPhotoUrl && !coverPhotoUrl) return res.status(400).json({ error: "A capa precisa usar uma URL HTTPS válida." });
@@ -440,7 +441,7 @@ export function registerConsulentePortalRoutes(app: Express, deps: Deps) {
         longitude = parsed?.lng ?? Number(current.longitude);
         coordinateSource = parsed ? "owner_google_maps_url" : "owner_settings_address";
       }
-      if (!isPlausibleDiretorioCoordinate(latitude, longitude)) {
+      if (!isPlausibleDiretorioCoordinate(latitude, longitude) && endereco && cidade && estado) {
         const geocoded = await geocodeDirectoryAddress(endereco, cidade, estado);
         latitude = geocoded?.lat ?? Number.NaN;
         longitude = geocoded?.lng ?? Number.NaN;
@@ -542,7 +543,7 @@ export function registerConsulentePortalRoutes(app: Express, deps: Deps) {
     }
   });
 
-  app.post("/api/v1/settings/directory-profile/upload-photo", sensitiveActionRateLimit, async (req: Request, res: Response) => {
+  app.post("/api/v1/settings/directory-profile/upload-photo", radarWriteRateLimit, async (req: Request, res: Response) => {
     const user = await requireAuthOrRespond(sb, req, res);
     if (!user) return;
     try {
@@ -556,22 +557,24 @@ export function registerConsulentePortalRoutes(app: Express, deps: Deps) {
       const kindRaw = String(req.body?.kind || "profile").trim().toLowerCase();
       const kind = ["profile", "cover", "gallery", "publication"].includes(kindRaw) ? kindRaw : "profile";
       const ext = (fileName.split(".").pop() || "jpg").toLowerCase().replace(/[^a-z0-9]/g, "") || "jpg";
-      const safeName = `diretorio/${leaderId}/${kind}-${Date.now()}.${ext}`.slice(0, 180);
+      const safeName = `diretorio/${leaderId}/${kind}-${randomUUID()}.${ext}`.slice(0, 180);
       const buffer = Buffer.from(fileData, "base64");
-      const safeContentType = assertSafeImageBuffer(buffer, contentType);
+      let safeContentType: string;
+      try { safeContentType = assertSafeImageBuffer(buffer, contentType); }
+      catch { return res.status(400).json({error:'Escolha uma imagem PNG, JPG ou WebP válida.'}); }
+      if (!['image/png','image/jpeg','image/webp'].includes(safeContentType)) return res.status(400).json({error:'Escolha uma imagem PNG, JPG ou WebP.'});
+      if (kind === 'profile' && buffer.length > 5 * 1024 * 1024) return res.status(400).json({error:'Foto de perfil maior que 5 MB.'});
       if (buffer.length > 8 * 1024 * 1024) {
         return res.status(400).json({ error: "Imagem maior que 8 MB." });
       }
 
       const { error: uploadError } = await sb.storage.from("perfil_fotos").upload(safeName, buffer, {
         contentType: safeContentType,
-        upsert: true,
+        upsert: false,
       });
       if (uploadError) throw uploadError;
 
-      const {
-        data: { publicUrl },
-      } = sb.storage.from("perfil_fotos").getPublicUrl(safeName);
+      const publicUrl = publicStorageUrl(getRuntimePublicConfig().supabaseUrl, "perfil_fotos", safeName);
 
       return res.json({ publicUrl });
     } catch (error: unknown) {

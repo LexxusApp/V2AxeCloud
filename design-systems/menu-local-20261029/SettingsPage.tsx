@@ -1,4 +1,6 @@
 import BirthdayDeliveryHistory from './BirthdayDeliveryHistory';
+import GiraScheduleControls from './GiraScheduleControls';
+import DispatchControls from './DispatchControls';
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { supabase } from "../../src/lib/supabase";
 import { previewSession } from "./remote/session";
@@ -32,8 +34,10 @@ export default function SettingsPage({
   onNavigate,
   dispatches,
   requestedSection,
+  onShowPermissionsGuide,
 }: {
   requestedSection?: { id: number; section: string };
+  onShowPermissionsGuide?: () => void;
   dispatches: readonly WhatsAppDispatch[];
   state: AccountSetup;
   onChange: (s: AccountSetup) => void;
@@ -136,8 +140,6 @@ export default function SettingsPage({
       state.profile[key as keyof HouseProfile] !==
       state.draft[key as keyof HouseProfile],
   );
-  const whatsDirty =
-    JSON.stringify(state.whatsapp) !== JSON.stringify(state.whatsDraft);
   const setField = async <K extends keyof HouseProfile>(
     key: K,
     value: HouseProfile[K],
@@ -550,120 +552,8 @@ export default function SettingsPage({
               {whatsView === "history" ? (
                 <><WhatsAppHistory records={dispatches}/><BirthdayDeliveryHistory/></>
               ) : (
-                <form
-                  onSubmit={async (e) => {
-                    e.preventDefault();
-                    await onChange({
-                      ...state,
-                      whatsapp: { ...state.whatsDraft },
-                    });
-                    setFeedback("Preferências confirmadas pelo servidor.");
-                  }}
-                >
-                  <h3>Avisos automáticos</h3>
-                  <p className="finish-note">
-                    Os dias de aviso valem para novas giras e atualizam os
-                    lembretes ativos dos próximos encontros. Cada gira pode ter
-                    o lembrete desativado. Os envios dependem do canal e dos
-                    modelos oficiais.
-                  </p>
-                  <label className="whats-setting">
-                    <span>
-                      <strong>Antecedência do lembrete de gira</strong>
-                      <small>Primeiro aviso antes do encontro</small>
-                    </span>
-                    <select
-                      aria-label="Dias antes da gira"
-                      value={state.whatsDraft.days}
-                      onChange={async (e) =>
-                        await onChange({
-                          ...state,
-                          whatsDraft: {
-                            ...state.whatsDraft,
-                            days: Number(e.target.value),
-                          },
-                        })
-                      }
-                    >
-                      {[1, 2, 3, 4, 5, 6, 7].map((n) => (
-                        <option value={n} key={n}>
-                          {n} {n === 1 ? "dia" : "dias"}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  {(
-                    [
-                      [
-                        "sameDay",
-                        "Avisar no dia da gira",
-                        "Adiciona um aviso no dia, além da antecedência escolhida.",
-                      ],
-                      [
-                        "obligations",
-                        "Compromissos e obrigações",
-                        "Deixa o aviso ao membro ativado por padrão nos novos compromissos.",
-                      ],
-                      [
-                        "monthly",
-                        "Lembrete de mensalidade",
-                        "Permite os lembretes de cobrança do serviço oficial.",
-                      ],
-                      [
-                        "cantina",
-                        "Pendências da cantina",
-                        "Solicita um aviso ao registrar novo consumo em aberto na caderneta.",
-                      ],
-                    ] as const
-                  ).map(([key, title, copy]) => (
-                    <label className="whats-setting" key={key}>
-                      <span>
-                        <strong>{title}</strong>
-                        <small>{copy}</small>
-                      </span>
-                      <input
-                        type="checkbox"
-                        role="switch"
-                        aria-label={title}
-                        checked={state.whatsDraft[key]}
-                        onChange={async (e) =>
-                          await onChange({
-                            ...state,
-                            whatsDraft: {
-                              ...state.whatsDraft,
-                              [key]: e.target.checked,
-                            },
-                          })
-                        }
-                      />
-                    </label>
-                  ))}
-                  <div className="settings-save">
-                    <span>
-                      {whatsDirty
-                        ? "Preferências ainda não salvas"
-                        : "Preferências consultadas no servidor"}
-                    </span>
-                    <div className="finish-actions">
-                      <button
-                        type="button"
-                        className="wf-button secondary"
-                        disabled={!whatsDirty}
-                        onClick={async () =>
-                          await onChange({
-                            ...state,
-                            whatsDraft: { ...state.whatsapp },
-                          })
-                        }
-                      >
-                        Descartar preferências
-                      </button>
-                      <button className="wf-button" disabled={!whatsDirty}>
-                        Salvar automações
-                      </button>
-                    </div>
-                  </div>
-                </form>
+                <DispatchControls route="settings" scheduleControls={<GiraScheduleControls state={state} onChange={onChange}/>}/>
+
               )}
             </>
           ) : (
@@ -722,10 +612,11 @@ export default function SettingsPage({
                       </div>
                     </div>
                     <span style={{ background: "rgba(244,196,48,.12)", color: "#ffe58a", border: "1px solid rgba(244,196,48,.28)", padding: "4px 10px", borderRadius: 9999, fontSize: 10, fontWeight: 800, textTransform: "uppercase", letterSpacing: ".08em" }}>
-                      Piloto controlado
+                      Acesso por área
                     </span>
                   </div>
 
+                  {onShowPermissionsGuide && <button type="button" className="wf-button secondary" style={{ marginBottom: 18 }} onClick={onShowPermissionsGuide}><ShieldCheck size={16} />Como conceder permissões</button>}
                   {coAdminFeedback && (
                     <div style={{ marginBottom: 16, padding: "8px 12px", background: "#dcfce7", color: "#166534", borderRadius: 6, fontSize: 13, display: "flex", alignItems: "center", gap: 6 }}>
                       <Check size={16} /> {coAdminFeedback}

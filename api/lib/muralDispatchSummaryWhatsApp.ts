@@ -264,6 +264,7 @@ export async function sendMuralDispatchSummaryWhatsApp(
           source: "resumo_disparo_mural",
         }
       );
+      if((out as any).queued)return{sent:true,reason:'night-queued'};
       messageId = out.messageId;
       console.log(`[mural-summary] enviado via template ${dedicated} para ${contact.phone.slice(0, 4)}…`);
     } catch (err: unknown) {
@@ -285,7 +286,8 @@ export async function sendMuralDispatchSummaryWhatsApp(
               source: "resumo_disparo_mural",
             }
           );
-          messageId = out.messageId;
+          if((out as any).queued)return{sent:true,reason:'night-queued'};
+      messageId = out.messageId;
           console.log(`[mural-summary] enviado via fallback ${legacy} para ${contact.phone.slice(0, 4)}…`);
         } catch (templateErr: unknown) {
           console.warn(

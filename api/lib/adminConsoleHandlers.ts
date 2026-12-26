@@ -129,13 +129,14 @@ type UnifiedAuditRow = {
 
 function mapAccessLogRow(r: Record<string, unknown>): UnifiedAuditRow {
   const eventType = String(r.event_type || "event");
+  const action = eventType.startsWith("access.") ? eventType : `access.${eventType}`;
   const meta =
     r.metadata && typeof r.metadata === "object" ? (r.metadata as Record<string, unknown>) : null;
   return {
     id: `access:${String(r.id || "")}`,
     created_at: String(r.created_at || ""),
-    action: eventType.startsWith("access.") ? eventType : `access.${eventType}`,
-    status: "success",
+    action,
+    status: action === "access.feature.failure" ? "failed" : "success",
     terreiro_id: r.tenant_id ? String(r.tenant_id) : null,
     details: {
       description: r.description ?? null,
