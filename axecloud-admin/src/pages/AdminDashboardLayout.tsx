@@ -21,6 +21,7 @@ import {
   PlusCircle,
   Radio,
   ScrollText,
+  ShieldCheck,
   Sparkles,
   Trophy,
   UsersRound,
@@ -36,6 +37,7 @@ export type AdminNavTab =
   | "tenants"
   | "failures"
   | "logs"
+  | "security-audit"
   | "storage"
   | "metrics"
   | "create"
@@ -62,6 +64,7 @@ const MAIN_NAV: NavItem[] = [
   { id: "payments", label: "Pagamentos", icon: WalletCards, tone: "emerald" },
   { id: "plans", label: "Mensalidades", icon: CreditCard, tone: "emerald" },
   { id: "logs", label: "Eventos", icon: ScrollText, tone: "amber" },
+  { id: "security-audit", label: "Auditoria de Segurança", icon: ShieldCheck, tone: "rose" },
   { id: "maintenance", label: "Avisos do sistema", icon: Radio, tone: "amber" },
   { id: "whatsapp", label: "Notificações", icon: MessageCircle, tone: "teal" },
   { id: "wa-inbox", label: "Caixa WA", icon: Inbox, tone: "sky" },

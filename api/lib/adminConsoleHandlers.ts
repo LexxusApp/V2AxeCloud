@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { countFilhosForPerfilLider } from "./countFilhosForTerreiro.js";
 import { getAuditLogsDisabled } from "./createAuditLog.js";
+import { SECURITY_AUDIT_ACTIONS, SECURITY_AUDIT_PATTERN } from "./adminSecurityAudit.js";
 import { isMissingOrUnknownTable, isRememberedMissingTable } from "./adminConsoleAuth.js";
 import { loadPlansCatalog } from "./plansCatalog.js";
 import { getFounderApplicationStats } from "./founderProgramAdmin.js";
@@ -193,7 +194,9 @@ export async function handleAdminAuditLogs(sb: SupabaseClient, query: URLSearchP
     try {
       let q = sb
         .from("audit_logs")
-        .select("id, created_at, action, status, terreiro_id, details, ip, user_agent, user_id, user_email");
+        .select("id, created_at, action, status, terreiro_id, details, ip, user_agent, user_id, user_email")
+        .not("action", "in", `(${SECURITY_AUDIT_ACTIONS.join(",")})`)
+        .not("action", "like", SECURITY_AUDIT_PATTERN);
       if (filterAction && !filterAction.startsWith("access.") && !filterAction.startsWith("wa.")) {
         q = q.eq("action", filterAction);
       }
@@ -373,7 +376,6 @@ export async function handleAdminAuditLogs(sb: SupabaseClient, query: URLSearchP
 
   const actionSet = new Set<string>([
     "auth.login_success",
-    "auth.login_failed",
     "auth.register_completed",
     "wa.dados_acesso",
     "wa.boas_vindas_zelador",

@@ -18,6 +18,7 @@ import { WhatsAppInboxPanel } from "./WhatsAppInboxPanel";
 import { TenantDrawer } from "./TenantDrawer";
 import { AuditMonitor } from "./AuditMonitor";
 import { AdminDashboardLayout, type AdminNavTab } from "./AdminDashboardLayout";
+import { SecurityAuditPanel } from "./SecurityAuditPanel";
 import { OverviewPanel } from "./OverviewPanel";
 import { TenantsTable } from "./TenantsTable";
 import { QuickActionDialogs, type QuickActionKind } from "./QuickActionDialogs";
@@ -414,6 +415,8 @@ export function CommandShell({ session }: { session: Session }) {
             onSendData={(id) => void sendTenantAccessData(id)}
           />
         )}
+
+        {tab === "security-audit" && <SecurityAuditPanel />}
 
         {tab === "logs" && (
           <div className="space-y-4">

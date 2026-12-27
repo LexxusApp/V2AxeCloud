@@ -55,6 +55,7 @@ import { registerDiretorioClaimAdminRoutes } from "./lib/diretorioClaimAdminRout
 import { registerAdminSupportRoutes } from "./lib/supportRoutes.js";
 import { registerAdminPaymentRoutes } from "./lib/adminPaymentRoutes.js";
 import { registerFeatureFailureRoutes } from "./lib/featureFailureMonitor.js";
+import { handleSecurityAudit, securityAuditRange } from "./lib/adminSecurityAudit.js";
 
 type VerifyUser = (token: string) => Promise<{ user: any; error: any }>;
 
@@ -558,6 +559,24 @@ export function registerAdminConsoleRoutes(app: Express, deps: AdminConsoleRoute
     } catch (e: any) {
       console.error("[admin-console/tenant reset-password]", e);
       res.status(500).json({ error: safeErrorMessage(e, "Erro ao redefinir senha") });
+    }
+  });
+
+  app.get("/api/admin-console/security-audit", async (req, res) => {
+    res.setHeader("Cache-Control", "private, no-store");
+    const ctx = await requireConsoleAdmin(deps, req, res);
+    if (!ctx) return;
+
+    const range = securityAuditRange(req.query.date);
+    const source = req.query.source;
+    if (!range || (source != null && source !== "nginx" && source !== "app")) {
+      return res.status(400).json({ error: "Filtro de auditoria inválido." });
+    }
+    try {
+      res.json(await handleSecurityAudit(deps.supabaseAdmin, range, source));
+    } catch (error) {
+      console.warn("[admin-security-audit] leitura indisponível", error instanceof Error ? error.name : "erro desconhecido");
+      res.status(503).json({ error: "Auditoria de segurança temporariamente indisponível." });
     }
   });
 
