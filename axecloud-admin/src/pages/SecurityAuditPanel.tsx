@@ -45,6 +45,8 @@ const ACTION_LABELS: Record<string, string> = {
   "auth.login_success": "Login autenticado",
   "auth.invalid_credentials": "Credenciais inválidas",
   "auth.authentication_denied": "Autenticação recusada",
+  "auth.invalid_token": "Token ou sessão inválida",
+  "auth.invalid_session": "Sessão administrativa inválida",
   "auth.native_login": "Login confirmado pelo provedor de autenticação",
   "auth.native_registration": "Cadastro confirmado pelo provedor",
   "auth.confirmed_unauthorized_login": "Login confirmado de conta irregular",

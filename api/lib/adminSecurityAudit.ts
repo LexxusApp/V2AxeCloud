@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { gunzip } from "node:zlib";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import geoip from "geoip-lite";
 
 const LOG_FILE = "axecloud-admin-security.log";
 const MAX_LOG_BYTES = 4 * 1024 * 1024;
@@ -168,7 +169,7 @@ export async function handleSecurityAudit(sb: SupabaseClient, range: { from: num
     id: `app:${row.id}`,
     at: new Date(row.created_at).toISOString(),
     source: "app",
-    action: row.action,
+    action: row.action === "auth.unauthorized_attempt" && row.details?.reason === "invalid_session" ? "auth.invalid_session" : row.action,
     ip: safeIp(row.ip),
     route: safeRoute(row.details?.path),
     method: safeMethod(row.details?.method),
@@ -192,7 +193,16 @@ export async function handleSecurityAudit(sb: SupabaseClient, range: { from: num
     if (row.ip && row.country) countries.set(row.ip, row.country);
   }
   for (const row of unique) {
-    if (row.ip && !row.country) row.country = countries.get(row.ip) ?? null;
+    if (!row.ip || row.country) continue;
+    if (!countries.has(row.ip)) {
+      try {
+        const country = geoip.lookup(row.ip)?.country;
+        countries.set(row.ip, country || "");
+      } catch {
+        countries.set(row.ip, "");
+      }
+    }
+    row.country = countries.get(row.ip) || null;
   }
   const selected = unique.filter((row) => (!source || row.source === source) && (!options.ip || row.ip === options.ip)
     && (!options.severity || row.severity === options.severity) && Date.parse(row.at) >= range.from && Date.parse(row.at) < range.to)

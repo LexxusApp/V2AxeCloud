@@ -153,6 +153,11 @@ def authentication():
                 "invalid_credentials": "auth.invalid_credentials",
                 "otp_expired": "auth.expired_otp",
                 "over_request_rate_limit": "auth.rate_limited",
+                "bad_jwt": "auth.invalid_token",
+                "refresh_token_not_found": "auth.invalid_token",
+                "refresh_token_already_used": "auth.invalid_token",
+                "session_not_found": "auth.invalid_token",
+                "session_expired": "auth.invalid_token",
             }.get(error, "auth.rate_limited" if status == 429 else "auth.authentication_denied")
             yield event("auth", action, at, line, data.get("remote_addr"),
                         data["path"], "POST", status, severity="high" if status == 429 else "medium")
@@ -169,7 +174,8 @@ def authentication():
         'incident', EXISTS (
           SELECT 1 FROM public.audit_logs s
           WHERE s.action = 'security.unauthorized_account_contained'
-            AND lower(s.details->>'account') = lower(a.payload->>'actor_username')
+            AND (lower(s.details->>'account') = lower(a.payload->>'actor_username')
+              OR lower(s.details->>'account') = lower(a.payload->'traits'->>'user_email'))
         )
       ) FROM auth.audit_log_entries a
       WHERE a.created_at >= now() - interval '14 days'
@@ -233,7 +239,7 @@ def cloudflare():
         return [], "unavailable", None
     if snapshot.is_file():
         cached = json.loads(snapshot.read_text())
-        if NOW - timestamp(cached["updatedAt"]) < timedelta(minutes=30):
+        if cached.get("state") in ("ok", "partial") and NOW - timestamp(cached["updatedAt"]) < timedelta(minutes=30):
             return cached["rows"], cached.get("state", "partial"), cached["updatedAt"]
     token = token_path.read_text().strip()
     zone = zone_path.read_text().strip()
