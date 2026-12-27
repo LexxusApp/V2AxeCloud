@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { countFilhosForPerfilLider } from "./countFilhosForTerreiro.js";
 import { getAuditLogsDisabled } from "./createAuditLog.js";
-import { SECURITY_AUDIT_ACTIONS, SECURITY_AUDIT_PATTERN } from "./adminSecurityAudit.js";
+import { SECURITY_ACCESS_ACTIONS, SECURITY_AUDIT_ACTIONS, SECURITY_AUDIT_PATTERN } from "./adminSecurityAudit.js";
 import { isMissingOrUnknownTable, isRememberedMissingTable } from "./adminConsoleAuth.js";
 import { loadPlansCatalog } from "./plansCatalog.js";
 import { getFounderApplicationStats } from "./founderProgramAdmin.js";
@@ -231,7 +231,7 @@ export async function handleAdminAuditLogs(sb: SupabaseClient, query: URLSearchP
         "id, created_at, event_type, user_id, user_email, target_type, target_id, description, ip, user_agent, metadata, tenant_id";
       // Busca um pouco a mais quando vamos descartar sessões no cliente
       const accessFetch = hideHeartbeats && fairMode ? Math.min(500, perSourceCap * 3) : perSourceCap;
-      let q = sb.from("access_logs").select(cols);
+      let q = sb.from("access_logs").select(cols).not("event_type", "in", `(${SECURITY_ACCESS_ACTIONS.join(",")})`);
       if (filterAction.startsWith("access.")) {
         q = q.eq("event_type", filterAction.slice("access.".length));
       }
@@ -375,7 +375,6 @@ export async function handleAdminAuditLogs(sb: SupabaseClient, query: URLSearchP
   }
 
   const actionSet = new Set<string>([
-    "auth.login_success",
     "auth.register_completed",
     "wa.dados_acesso",
     "wa.boas_vindas_zelador",

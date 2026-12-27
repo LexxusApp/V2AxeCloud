@@ -69,10 +69,11 @@ test("the regular audit excludes the actions selected by the security audit", as
   });
   await handleAdminAuditLogs(sb, new URLSearchParams({ action: "auth.unauthorized_attempt" }));
   assert.deepEqual(queries[0].getAll("action"), [
-    "not.in.(auth.unauthorized_attempt,auth.login_failed)",
+    "not.in.(auth.unauthorized_attempt,auth.login_failed,auth.login_success)",
     "not.like.security.%",
     "eq.auth.unauthorized_attempt",
   ]);
   await handleSecurityAudit(sb, { from: 0, to: 86_400_000 }, "app");
-  assert.equal(queries[1].get("or"), "(action.in.(auth.unauthorized_attempt,auth.login_failed),action.like.security.%)");
+  assert.equal(queries.find((q) => q.has("or"))?.get("or"), "(action.in.(auth.unauthorized_attempt,auth.login_failed,auth.login_success),action.like.security.%)");
+  assert.match(queries.find((q) => q.has("event_type"))?.get("event_type") || "", /tenant.role-set/);
 });

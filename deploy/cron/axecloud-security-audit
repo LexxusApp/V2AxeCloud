@@ -1,0 +1,3 @@
+SHELL=/bin/sh
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+*/5 * * * * root /usr/bin/flock -n /var/lib/axecloud-security-audit/collector.lock /usr/bin/python3 /var/www/axecloud/deploy/scripts/collect-security-audit.py >> /var/lib/axecloud-security-audit/collector.log 2>&1

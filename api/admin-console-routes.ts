@@ -55,7 +55,8 @@ import { registerDiretorioClaimAdminRoutes } from "./lib/diretorioClaimAdminRout
 import { registerAdminSupportRoutes } from "./lib/supportRoutes.js";
 import { registerAdminPaymentRoutes } from "./lib/adminPaymentRoutes.js";
 import { registerFeatureFailureRoutes } from "./lib/featureFailureMonitor.js";
-import { handleSecurityAudit, securityAuditRange } from "./lib/adminSecurityAudit.js";
+import { handleSecurityAudit, securityAuditRange, SECURITY_SOURCES } from "./lib/adminSecurityAudit.js";
+import { isIP } from "node:net";
 
 type VerifyUser = (token: string) => Promise<{ user: any; error: any }>;
 
@@ -569,11 +570,19 @@ export function registerAdminConsoleRoutes(app: Express, deps: AdminConsoleRoute
 
     const range = securityAuditRange(req.query.date);
     const source = req.query.source;
-    if (!range || (source != null && source !== "nginx" && source !== "app")) {
+    const severity = req.query.severity;
+    const ip = req.query.ip;
+    const page = req.query.page == null ? 0 : Number(req.query.page);
+    if (!range || (source != null && (typeof source !== "string" || !SECURITY_SOURCES.includes(source))) ||
+        (severity != null && !["info", "medium", "high", "critical"].includes(String(severity))) ||
+        (ip != null && (typeof ip !== "string" || !isIP(ip))) || !Number.isInteger(page) || page < 0 || page > 1000) {
       return res.status(400).json({ error: "Filtro de auditoria inválido." });
     }
     try {
-      res.json(await handleSecurityAudit(deps.supabaseAdmin, range, source));
+      res.json(await handleSecurityAudit(deps.supabaseAdmin, range, source, {
+        severity: severity == null ? undefined : String(severity),
+        ip: typeof ip === "string" ? ip : undefined, page,
+      }));
     } catch (error) {
       console.warn("[admin-security-audit] leitura indisponível", error instanceof Error ? error.name : "erro desconhecido");
       res.status(503).json({ error: "Auditoria de segurança temporariamente indisponível." });
