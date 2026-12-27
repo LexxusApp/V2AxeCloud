@@ -159,6 +159,40 @@ def authentication():
         if process.wait() != 0:
             raise OSError("GoTrue logs unavailable")
 
+    # Successful authentications are recorded by GoTrue's database audit,
+    # independently of client telemetry. Correlate only explicitly confirmed
+    # incident accounts; other successful logins remain informational.
+    sql = """
+      BEGIN READ ONLY;
+      SELECT json_build_object(
+        'id', a.id, 'at', a.created_at, 'action', a.payload->>'action',
+        'incident', EXISTS (
+          SELECT 1 FROM public.audit_logs s
+          WHERE s.action = 'security.unauthorized_account_contained'
+            AND lower(s.details->>'account') = lower(a.payload->>'actor_username')
+        )
+      ) FROM auth.audit_log_entries a
+      WHERE a.created_at >= now() - interval '14 days'
+        AND a.payload->>'action' IN ('login', 'user_signedup');
+      ROLLBACK;
+    """
+    result = subprocess.run(
+        ["docker", "exec", "-i", "supabase-db", "psql", "-X", "-qAt",
+         "-U", "postgres", "-d", "postgres", "-v", "ON_ERROR_STOP=1"],
+        input=sql, text=True, capture_output=True, timeout=35, check=True,
+    )
+    for line in result.stdout.splitlines():
+        data = json.loads(line)
+        at = timestamp(data["at"])
+        login = data["action"] == "login"
+        action = "auth.confirmed_unauthorized_login" if data["incident"] and login else (
+            "auth.confirmed_unauthorized_registration" if data["incident"] else (
+                "auth.native_login" if login else "auth.native_registration"
+            )
+        )
+        yield event("auth", action, at, str(data["id"]), outcome="success",
+                    severity="critical" if data["incident"] else "info")
+
 
 def configuration():
     path = ROOT / "configuration.json"
@@ -240,6 +274,41 @@ def cloudflare():
     return rows, state, NOW.isoformat()
 
 
+def cloudflare_configuration():
+    """Observe security ruleset versions using a read-only zone token."""
+    token_path = ROOT / "cloudflare-token"
+    zone_path = ROOT / "cloudflare-zone"
+    if not token_path.is_file() or not zone_path.is_file():
+        raise OSError("Cloudflare ruleset read credential not configured")
+    zone = zone_path.read_text().strip()
+    if not re.fullmatch(r"[a-f0-9]{32}", zone):
+        raise ValueError("invalid zone")
+    path = ROOT / "cloudflare-configuration.json"
+    try:
+        old = json.loads(path.read_text())
+    except FileNotFoundError:
+        old = {"versions": {}, "events": []}
+    request = urllib.request.Request("https://api.cloudflare.com/client/v4/zones/" + zone + "/rulesets",
+                                     headers={"Authorization": "Bearer " + token_path.read_text().strip()})
+    with urllib.request.urlopen(request, timeout=15) as response:
+        data = json.load(response)
+    if not data.get("success"):
+        raise ValueError("Cloudflare ruleset query failed")
+    phases = {"http_request_firewall_custom", "http_request_firewall_managed", "http_ratelimit", "http_request_sbfm"}
+    versions = {entry["id"]: [entry["phase"], entry.get("version"), entry.get("last_updated")]
+                for entry in data["result"] if entry.get("phase") in phases}
+    rows = [row for row in old["events"] if timestamp(row["at"]) >= START]
+    if old["versions"]:
+        for identity in sorted(set(versions) | set(old["versions"])):
+            if versions.get(identity) == old["versions"].get(identity):
+                continue
+            values = versions.get(identity) or old["versions"][identity]
+            rows.append(event("cloudflare_config", "security.cloudflare_rules_changed", NOW,
+                              identity + str(NOW), route=values[0], outcome="success", severity="high"))
+    atomic(path, {"versions": versions, "events": rows})
+    return rows
+
+
 def atomic(path, value):
     with tempfile.NamedTemporaryFile(mode="w", dir=ROOT, delete=False) as file:
         json.dump(value, file, separators=(",", ":"))
@@ -250,7 +319,8 @@ def atomic(path, value):
 
 def main():
     ROOT.mkdir(mode=0o700, parents=True, exist_ok=True)
-    collectors = {"web": nginx, "auth": authentication, "ssh": ssh, "fail2ban": fail2ban, "configuration": configuration}
+    collectors = {"web": nginx, "auth": authentication, "ssh": ssh, "fail2ban": fail2ban,
+                  "configuration": configuration, "cloudflare_config": cloudflare_configuration}
     rows = []
     sources = {}
     for source, collector in collectors.items():
@@ -258,7 +328,7 @@ def main():
             batch = sorted(collector(), key=lambda row: row["at"], reverse=True)
             rows.extend(batch[:MAX_ROWS])
             sources[source] = "partial" if len(batch) > MAX_ROWS else "ok"
-        except (OSError, ValueError):
+        except (OSError, ValueError, subprocess.SubprocessError):
             sources[source] = "unavailable"
     try:
         cf, state, updated = cloudflare()

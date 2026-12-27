@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { apiJson } from "@/lib/api";
 
-type Source = "nginx" | "app" | "web" | "auth" | "ssh" | "fail2ban" | "configuration" | "cloudflare";
+type Source = "nginx" | "app" | "web" | "auth" | "ssh" | "fail2ban" | "configuration" | "cloudflare" | "cloudflare_config";
 type Availability = "ok" | "unavailable" | "partial";
 type Severity = "info" | "medium" | "high" | "critical";
 type SecurityEvent = {
@@ -30,7 +30,7 @@ type SecurityAudit = {
 
 const SOURCE_LABELS: Record<Source, string> = {
   nginx: "Nginx admin", app: "Aplicação", web: "Nginx web", auth: "Autenticação",
-  ssh: "SSH", fail2ban: "Fail2Ban", configuration: "Configuração", cloudflare: "Cloudflare",
+  ssh: "SSH", fail2ban: "Fail2Ban", configuration: "Configuração", cloudflare: "Cloudflare", cloudflare_config: "Regras Cloudflare",
 };
 const SEVERITY_LABELS: Record<Severity, string> = { info: "Informativa", medium: "Média", high: "Alta", critical: "Crítica" };
 const OUTCOME_LABELS = { blocked: "Recusado / mitigado", success: "Ação concluída", response: "Resposta registrada" };
@@ -45,6 +45,10 @@ const ACTION_LABELS: Record<string, string> = {
   "auth.login_success": "Login autenticado",
   "auth.invalid_credentials": "Credenciais inválidas",
   "auth.authentication_denied": "Autenticação recusada",
+  "auth.native_login": "Login confirmado pelo provedor de autenticação",
+  "auth.native_registration": "Cadastro confirmado pelo provedor",
+  "auth.confirmed_unauthorized_login": "Login confirmado de conta irregular",
+  "auth.confirmed_unauthorized_registration": "Cadastro confirmado de conta irregular",
   "auth.expired_otp": "Código expirado",
   "auth.rate_limited": "Limite de autenticação",
   "nginx.scanner": "Varredura automatizada",
@@ -57,6 +61,7 @@ const ACTION_LABELS: Record<string, string> = {
   "fail2ban.ban": "IP bloqueado",
   "fail2ban.unban": "Bloqueio expirado / removido",
   "security.configuration_changed": "Configuração de segurança alterada",
+  "security.cloudflare_rules_changed": "Regra de segurança do Cloudflare alterada",
   "security.cross_tenant_denied": "Acesso a outro terreiro recusado",
   "security.permission_denied": "Permissão de acesso recusada",
   "account.password-reset-requested": "Redefinição de senha solicitada",
@@ -190,7 +195,7 @@ export function SecurityAuditPanel() {
             ))}
           </div>
           {result.cloudflareUpdatedAt && <p className="text-xs text-[var(--ac-text-muted)]">Cloudflare atualizado em {displayDate.format(new Date(result.cloudflareUpdatedAt))}</p>}
-          <p className="text-sm text-[var(--ac-text-muted)]">{result.total.toLocaleString("pt-BR")} eventos no filtro · Ações concluídas incluem acessos legítimos e mudanças confirmadas.</p>
+          <p className="text-sm text-[var(--ac-text-muted)]">{result.total.toLocaleString("pt-BR")} eventos no filtro · Uma atividade pode gerar registros em várias fontes. Ações concluídas incluem acessos legítimos e mudanças confirmadas.</p>
           {result.rows.length > 0 ? (
             <div className="admin-panel overflow-x-auto">
               <table className="w-full text-left text-sm">

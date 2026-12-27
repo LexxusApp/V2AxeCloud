@@ -20,7 +20,7 @@ export const SECURITY_ACCESS_ACTIONS = [
   "account.password-changed", "filho.password.reset_completed", "filho.password.set_via_link",
   "tenant.password-reset", "tenant.role-set",
 ];
-export const SECURITY_SOURCES = ["nginx", "app", "web", "auth", "ssh", "fail2ban", "configuration", "cloudflare"];
+export const SECURITY_SOURCES = ["nginx", "app", "web", "auth", "ssh", "fail2ban", "configuration", "cloudflare", "cloudflare_config"];
 type Outcome = "blocked" | "success" | "response";
 type Severity = "info" | "medium" | "high" | "critical";
 
@@ -118,7 +118,7 @@ export async function readNginxSecurityAudit(from: number, to: number, directory
 }
 
 const SNAPSHOT = "/var/lib/axecloud-security-audit/events.json";
-const COLLECTOR_SOURCES = ["web", "auth", "ssh", "fail2ban", "configuration", "cloudflare"];
+const COLLECTOR_SOURCES = ["web", "auth", "ssh", "fail2ban", "configuration", "cloudflare", "cloudflare_config"];
 
 async function readCollector() {
   try {
@@ -207,7 +207,8 @@ export async function handleSecurityAudit(sb: SupabaseClient, range: { from: num
     if (row.ip && row.outcome === "blocked") byIp.set(row.ip, (byIp.get(row.ip) ?? 0) + 1);
   }
   const repeated = [...byIp].filter(([, count]) => count > 1).sort((a, b) => b[1] - a[1]).slice(0, 10).map(([ip, count]) => ({ ip, count }));
-  const critical = recent.filter((row) => row.severity === "critical").sort((a, b) => Date.parse(b.at) - Date.parse(a.at)).slice(0, 10);
+  const critical = unique.filter((row) => row.severity === "critical" && (Date.parse(row.at) >= now - 7 * DAY_MS || (Date.parse(row.at) >= range.from && Date.parse(row.at) < range.to)))
+    .sort((a, b) => Date.parse(b.at) - Date.parse(a.at)).slice(0, 10);
   const page = options.page ?? 0;
   return {
     rows: selected.slice(page * ROW_LIMIT, (page + 1) * ROW_LIMIT), total: selected.length, page,
