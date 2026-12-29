@@ -1,4 +1,5 @@
 import {createServer} from 'vite';import react from '@vitejs/plugin-react';import {chromium} from 'playwright';import fs from 'node:fs';import path from 'node:path';import {fileURLToPath} from 'node:url';
+import assert from 'node:assert/strict';
 const app=fileURLToPath(new URL('../',import.meta.url)),root=path.join(app,'tests/fixtures/study-video-layout');
 const output=path.join(app,'artifacts/study-video-layout');fs.mkdirSync(output,{recursive:true});
 const server=await createServer({configFile:false,root,plugins:[{name:'mock-call-services',enforce:'pre',resolveId(source){if(source==='@livekit/components-react')return path.join(root,'livekit.tsx');if(source.endsWith('/authenticatedFetch'))return path.join(root,'auth.ts');if(source.endsWith('/supabase'))return path.join(root,'supabase.ts');}},react()],server:{host:'127.0.0.1',port:0,fs:{allow:[app]}},resolve:{dedupe:['react','react-dom']}});await server.listen();const origin=server.resolvedUrls.local[0];
@@ -31,5 +32,25 @@ try{
   }
   console.log('PASS: '+width+'×'+height+' — uma pessoa, grupos, páginas, tela e painéis; ferramentas visíveis.');
  }
+ await page.setViewportSize({width: 1920, height: 960});
+ await page.goto(origin+'?people=50&screen=1&subscriptions=1');
+ await page.getByRole('button',{name:'Entrar na sessão',exact:true}).click();
+ await page.waitForFunction(() => window.subscriptionCalls.length === 56);
+ assert.equal(await page.locator('.sv-room').getAttribute('data-auto-subscribe'), 'false');
+ const initial = await page.evaluate(() => window.subscriptionCalls);
+ assert.equal(initial.filter(call => call.source === 'microphone' && call.desired).length, 49);
+ assert.equal(initial.filter(call => call.source === 'screen_share_audio' && call.desired).length, 1);
+ assert.equal(initial.filter(call => call.source === 'screen_share' && call.desired).length, 1);
+ assert.deepEqual(initial.filter(call => call.source === 'camera').map(call => call.identity), ['person-1','person-2','person-3','person-4','person-5']);
+ assert.ok(initial.every(call => call.desired));
+
+ await page.getByRole('button', {name:'Próximos participantes'}).click();
+ await page.waitForFunction(() => window.subscriptionCalls.length === 67);
+ const pageChange = await page.evaluate(() => window.subscriptionCalls.slice(56));
+ assert.deepEqual(pageChange.map(call => call.identity), Array.from({length: 11}, (_, i) => 'person-' + (i+1)));
+ assert.ok(pageChange.slice(0, 5).every(call => call.source === 'camera' && !call.desired));
+ assert.ok(pageChange.slice(5).every(call => call.source === 'camera' && call.desired));
+ console.log('PASS: 50 participantes, todos os microfones assinados e somente as câmeras da página ativa.');
+
  if(errors.length)throw Error(JSON.stringify(errors));console.log('PASS: '+passed+' cenários do componente real sem controles ocultos ou rolagem da chamada.');
 }finally{await browser.close();await server.close();}

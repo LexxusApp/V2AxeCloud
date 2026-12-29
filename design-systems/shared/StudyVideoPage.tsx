@@ -17,6 +17,7 @@ const roomOptions = {adaptiveStream: true, dynacast: true,
   videoCaptureDefaults: {resolution: VideoPresets.h540.resolution},
   publishDefaults: {simulcast: true, videoCodec: 'vp8' as const, dtx: true},
   audioCaptureDefaults: {echoCancellation: true, noiseSuppression: true, autoGainControl: true}};
+const roomConnectOptions = {autoSubscribe: false};
 const request = <T,>(tenantId: string, path: string, body?: Record<string, unknown>, signal?: AbortSignal) => requestStudyVideo<T>(tenantId, path, body, signal, {
   getToken: getAccessToken,
   refreshToken: async () => {const {data, error} = await supabase.auth.refreshSession(); if (error) return null; return data.session?.access_token || null;},
@@ -52,7 +53,7 @@ export default function StudyVideoPage({tenantId}: Props) {
   if (!isStudyVideoPilot(tenantId)) return <section className="sv-page"><p>As sessões de estudos ainda não estão disponíveis para esta casa.</p></section>;
   if (joined) return <section className="sv-page sv-in-call" aria-label="Sessão de estudos">
     {error && <p className="sv-error" role="alert">{error}</p>}
-    <LiveKitRoom className="sv-room" token={joined.token} serverUrl={joined.url} audio={false} video={false} options={roomOptions}
+    <LiveKitRoom className="sv-room" token={joined.token} serverUrl={joined.url} audio={false} video={false} options={roomOptions} connectOptions={roomConnectOptions}
       onError={() => setError('A conexão com a sala falhou. Verifique sua internet e tente entrar novamente.')}
       onMediaDeviceFailure={() => setError('Não foi possível acessar câmera ou microfone. Verifique as permissões do navegador. Você pode continuar ouvindo.')}
       onDisconnected={reason => {setJoined(null); setNotice(reason === DisconnectReason.ROOM_DELETED ? 'A sessão foi encerrada pelo zelador.' : 'Você saiu da sessão.'); void refresh();}}>
@@ -79,7 +80,12 @@ function StudyCall({tenantId, session, onError, onEnded}: {tenantId: string; ses
   const speakers = useSpeakingParticipants();
   const speaking = new Set(speakers.map(person => person.identity));
   const local = useLocalParticipant(), {canPlayAudio, mergedProps} = useStartAudio({props: {}});
-  const tracks = useTracks([{source: Track.Source.Camera, withPlaceholder: true}, {source: Track.Source.ScreenShare, withPlaceholder: false}], {onlySubscribed: false});
+  const tracks = useTracks([
+    {source: Track.Source.Camera, withPlaceholder: true},
+    {source: Track.Source.ScreenShare, withPlaceholder: false},
+    {source: Track.Source.Microphone, withPlaceholder: false},
+    {source: Track.Source.ScreenShareAudio, withPlaceholder: false},
+  ], {onlySubscribed: false});
   const [page, setPage] = useState(0), [side, setSide] = useState<'chat' | 'people' | null>(null), [confirmEnd, setConfirmEnd] = useState(false), [busy, setBusy] = useState(false);
   const cameraTracks = tracks.filter(track => track.source === Track.Source.Camera), screens = tracks.filter(track => track.source === Track.Source.ScreenShare);
   const pages = Math.max(1, Math.ceil(cameraTracks.length / 6)), currentPage = Math.min(page, pages - 1);
@@ -87,12 +93,17 @@ function StudyCall({tenantId, session, onError, onEnded}: {tenantId: string; ses
   const visibleKey = visible.map(track => track.participant.identity).join(',') + '|' + (screen?.participant.identity || '');
   useEffect(() => {
     const identities = new Set(visible.map(track => track.participant.identity));
+    const subscriptions: RemoteTrackPublication[] = [];
     for (const track of tracks) {
       if (track.participant.isLocal || !track.publication) continue;
-      const desired = track.source === Track.Source.Camera ? identities.has(track.participant.identity) : track === screen;
       const publication = track.publication as RemoteTrackPublication;
-      if (publication.isDesired !== desired) publication.setSubscribed(desired);
+      const visibleVideo = track.source === Track.Source.Camera ? identities.has(track.participant.identity) : track === screen;
+      const desired = publication.kind === Track.Kind.Audio || visibleVideo;
+      if (publication.isDesired === desired) continue;
+      if (desired) subscriptions.push(publication);
+      else publication.setSubscribed(false);
     }
+    for (const publication of subscriptions) publication.setSubscribed(true);
   }, [visibleKey, tracks]);
   useEffect(() => {const warn = (event: BeforeUnloadEvent) => {event.preventDefault(); event.returnValue = '';}; window.addEventListener('beforeunload', warn); return () => window.removeEventListener('beforeunload', warn);}, []);
   async function action(work: () => Promise<unknown>) {
