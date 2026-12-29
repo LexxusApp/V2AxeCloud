@@ -20,6 +20,8 @@ A sobrecarga motivou o cancelamento depois de aproximadamente seis minutos. A et
 
 A concentração de descartes localiza a falha na saída de mídia da VPS. A origem da capacidade de envio inferior em 29/12 ainda exige um teste comparativo da interface virtual e da rede externa. A vazão observada durante a falha pode cair como efeito da própria perda e da adaptação dos clientes.
 
+Com as salas encerradas e a API saudável, dois uploads HTTPS de 25 MB da VPS para o mesmo destino mediram 187,4 Mb/s e 23,0 Mb/s. Isso registra variação fora da chamada, em um teste curto que usa TCP. A medição não identifica a origem da variação e não estima a capacidade sustentada de WebRTC. [Destino do teste de conexão](https://github.com/cloudflare/speedtest)
+
 - [Ensaio completo de 14/12](https://github.com/LexxusApp/V2AxeCloud/actions/runs/49279928808)
 - [Ensaio interrompido de 29/12](https://github.com/LexxusApp/V2AxeCloud/actions/runs/52607963942)
 
@@ -28,6 +30,8 @@ A concentração de descartes localiza a falha na saída de mídia da VPS. A ori
 O cliente usava a assinatura automática do LiveKit ao entrar na chamada. A tela cancelava os vídeos fora da página depois que as publicações apareciam. Agora o cliente entra com assinatura explícita. Ele solicita os microfones, o áudio das apresentações e os vídeos visíveis. Na troca de página, encerra as assinaturas da página anterior antes de abrir as novas.
 
 O teste com 50 publicações simuladas verificou que são solicitados os 49 microfones remotos, apenas as câmeras da página ativa e o áudio e vídeo da apresentação. Passaram também 72 cenários de layout, 27 testes do módulo e uma chamada WebRTC de dois navegadores usando o componente real, com RTP de áudio recebido e quadros de vídeo decodificados nos dois sentidos.
+
+A correção foi publicada nos painéis do zelador e do membro na versão `pilot-my96b3er-d8a8ee94`. A versão dos dois painéis e a saúde da API foram verificadas no domínio público. O teste de 550 kb/s ocorreu apenas nos navegadores do ensaio.
 
 ## Homologação para os zeladores
 
