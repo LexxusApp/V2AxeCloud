@@ -7,13 +7,14 @@ const server=http.createServer((req,res)=>{res.setHeader('Content-Type',req.url=
 const browser=await chromium.launch({headless:true,executablePath:process.env.CAPACITY_BROWSER_EXECUTABLE||undefined,args:['--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream','--autoplay-policy=no-user-gesture-required','--mute-audio','--use-file-for-fake-video-capture='+process.env.CAPACITY_FAKE_VIDEO,'--use-file-for-fake-audio-capture='+process.env.CAPACITY_FAKE_AUDIO]});
 try{
  const context=await browser.newContext({permissions:['camera','microphone'],viewport:{width:1920,height:1080}}),page=await context.newPage();await page.goto(`http://127.0.0.1:${server.address().port}`);
- await page.evaluate(async({token,url,relay,tlsServer,cameraMaxBitrate})=>{
-  const L=LivekitClient;window.reconnects=0;window.disconnects=0;window.failures=0;window.r=new L.Room({adaptiveStream:true,dynacast:true,videoCaptureDefaults:{resolution:L.VideoPresets.h540.resolution},publishDefaults:{videoCodec:'vp8',simulcast:true,dtx:true,...(cameraMaxBitrate ? {videoEncoding:{maxBitrate:cameraMaxBitrate,maxFramerate:25}} : {})},audioCaptureDefaults:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});
+ await page.evaluate(async({token,url,relay,tlsServer,cameraMaxBitrate,voiceMaxBitrate,strictDirect})=>{
+  const L=LivekitClient;window.reconnects=0;window.disconnects=0;window.failures=0;window.r=new L.Room({adaptiveStream:true,dynacast:true,videoCaptureDefaults:{resolution:L.VideoPresets.h540.resolution},publishDefaults:{videoCodec:'vp8',simulcast:true,dtx:true,...(cameraMaxBitrate ? {videoEncoding:{maxBitrate:cameraMaxBitrate,maxFramerate:25}} : {}),...(voiceMaxBitrate ? {audioPreset:{maxBitrate:voiceMaxBitrate},red:true} : {})},audioCaptureDefaults:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});
   window.selectVideos=()=>{const peers=[...r.remoteParticipants.values()].sort((a,b)=>a.identity.localeCompare(b.identity));let pageIndex=0;try{const m=JSON.parse(r.metadata||'{}');if(m.startAt)pageIndex=Math.max(0,Math.floor((Date.now()-m.startAt)/60000));}catch{}const chosen=new Set(Array.from({length:6},(_,k)=>peers[(pageIndex*6+k)%Math.max(1,peers.length)]?.identity));for(const p of peers)for(const pub of p.trackPublications.values()){if(pub.kind==='video'){const desired=chosen.has(p.identity);if(pub.isDesired!==desired)pub.setSubscribed(desired);}else if(pub.isDesired!==true)pub.setSubscribed(true);}};
   r.on(L.RoomEvent.TrackPublished,()=>selectVideos());r.on(L.RoomEvent.ParticipantConnected,()=>selectVideos());r.on(L.RoomEvent.TrackSubscriptionFailed,()=>window.failures++);r.on(L.RoomEvent.Reconnecting,()=>window.reconnects++);r.on(L.RoomEvent.Disconnected,()=>window.disconnects++);
   window.mediaElements=new Map();document.body.style.cssText='margin:0;display:grid;grid-template-columns:repeat(3,640px);grid-auto-rows:360px;gap:0';r.on(L.RoomEvent.TrackSubscribed,t=>{const el=t.attach();el.muted=true;if(t.kind==='video'){el.style.cssText='width:640px;height:360px;display:block;object-fit:contain';el.dataset.capacityVideo='true';}else{el.style.display='none';}mediaElements.set(t,el);document.body.appendChild(el);});r.on(L.RoomEvent.TrackUnsubscribed,t=>{mediaElements.get(t)?.remove();mediaElements.delete(t);for(const el of t.detach())el.remove();});
-  await r.connect(url,token,{autoSubscribe:false,rtcConfig:{iceTransportPolicy:relay?'relay':'all',...(relay&&tlsServer?{iceServers:[tlsServer]}:{})}});await r.localParticipant.setMicrophoneEnabled(true);await r.localParticipant.setCameraEnabled(true);selectVideos();setInterval(selectVideos,5000);
- },{token,url:config.url,relay:phase==='relay',cameraMaxBitrate:config.cameraMaxBitrate,tlsServer:config.tlsServers?.[String(peerId)]||config.tlsServer});
+  const iceServers = relay && tlsServer ? [tlsServer] : strictDirect ? [] : undefined;
+  await r.connect(url,token,{autoSubscribe:false,rtcConfig:{iceTransportPolicy:relay?'relay':'all',iceServers}});await r.localParticipant.setMicrophoneEnabled(true);await r.localParticipant.setCameraEnabled(true);selectVideos();setInterval(selectVideos,5000);
+ },{token,url:config.url,relay:phase==='relay',cameraMaxBitrate:config.cameraMaxBitrate,voiceMaxBitrate:config.voiceMaxBitrate,strictDirect:config.strictDirect,tlsServer:config.tlsServers?.[String(peerId)]||config.tlsServer});
  console.log(JSON.stringify({event:'joined',id:peerId,browser:true,phase}));
  let startAt;const deadline=Date.now()+900000;
  while(Date.now()<deadline){startAt=await page.evaluate(()=>{try{return JSON.parse(r.metadata||'{}').startAt}catch{return null}});if(startAt)break;await new Promise(r=>setTimeout(r,1000));}if(!startAt)throw Error('Browser barrier timeout');
@@ -27,6 +28,19 @@ try{
  });
  const base=await sample();await page.evaluate(tracks=>{for(const t of tracks)baseline[t.key]=t;},base.tracks);
  console.log(JSON.stringify({event:'measurement',startAt,browser:true}));
- const history=[];while(Date.now()<startAt+config.duration*1000){await new Promise(r=>setTimeout(r,10000));const s=await sample();history.push(s);console.log(JSON.stringify({event:'sample',browser:true,elapsedSec:(Date.now()-startAt)/1000,activeAudio:s.tracks.filter(t=>t.kind==='audio').length,activeVideo:s.tracks.filter(t=>t.kind==='video').length}));}
+ const history=[];
+ while(Date.now()<startAt+config.duration*1000){
+  await new Promise(r=>setTimeout(r,10000));
+  const s=await sample();
+  history.push(s);
+  const audio=s.tracks.filter(t=>t.kind==='audio');
+  const video=s.tracks.filter(t=>t.kind==='video');
+  console.log(JSON.stringify({event:'sample',browser:true,elapsedSec:(Date.now()-startAt)/1000,
+   activeAudio:audio.length,activeVideo:video.length,
+   audioPacketsLost:audio.reduce((total,t)=>total+t.lost,0),
+   videoPacketsLost:video.reduce((total,t)=>total+t.lost,0),
+   audioPacketTime:s.audioPacketTime,
+   paths:s.paths.map(({type,protocol,relayProtocol})=>({type,protocol,relayProtocol}))}));
+ }
  const final=await sample();console.log(JSON.stringify({event:'final',browser:true,elapsedSec:(Date.now()-startAt)/1000,stats:final,history}));
 }finally{await browser.close();await new Promise(r=>server.close(r));}
