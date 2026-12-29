@@ -25,6 +25,30 @@ Com as salas encerradas e a API saudável, dois uploads HTTPS de 25 MB da VPS pa
 - [Ensaio completo de 14/12](https://github.com/LexxusApp/V2AxeCloud/actions/runs/49279928808)
 - [Ensaio interrompido de 29/12](https://github.com/LexxusApp/V2AxeCloud/actions/runs/52607963942)
 
+## Contraprova com tráfego fora da videoconferência
+
+O iPerf3 gerou o mesmo perfil de tráfego primeiro entre dois processos na VPS e depois da VPS para um receptor externo. Cada etapa teve oito segundos. Ambos os testes mantiveram o LiveKit fora do caminho do tráfego. A comparação usou quatro fluxos com os mesmos tetos de taxa e os mesmos tamanhos de pacote.
+
+| Carga sintética | Perda pela interface local | Perda até o receptor externo | Descartes na fila de saída da VPS no teste externo |
+| --- | ---: | ---: | ---: |
+| UDP a 160 Mb/s, pacotes com 1.200 bytes de carga útil | 0,00% | 21,29% | 26.630 |
+| UDP a 160 Mb/s, pacotes com 200 bytes de carga útil | 4,47% | 47,37% | 383.512 |
+| UDP a 160 Mb/s, pacotes de 200 bytes agrupados a cada 20 ms | 3,50% | 70,29% | 585.455 |
+| Repetição de UDP a 160 Mb/s com 1.200 bytes | 0,00% | 2,89% | 2.089 |
+| UDP a 320 Mb/s com 1.200 bytes | 1,75% | 21,18% | 58.622 |
+
+Reduzir a carga útil de 1.200 a 200 bytes na mesma taxa multiplica por seis a quantidade de pacotes a processar. No teste com 200 bytes e cadência regular, o receptor externo perdeu cerca de 383 mil pacotes e registrou 1.536 erros no seu buffer de recepção. Na VPS, a fila de saída descartou 383.512 pacotes e a pilha UDP registrou o mesmo número de erros de envio. No teste local correspondente, a perda coincidiu com os erros no buffer de recepção do próprio processo de teste.
+
+Entre 20:56 e 20:57 UTC, o contador de descartes por limite de fluxo da fila `fq` (`flows_plimit`) cresceu 1.056.308, o mesmo crescimento do contador total de descartes. A fila estava ajustada para 1.000 pacotes por fluxo e quatro fluxos do iPerf3 chegaram a acumular aproximadamente 4.000 pacotes. Isso explica o mecanismo de descarte neste ensaio e fornece uma janela de tempo para correlacionar com a telemetria do provedor.
+
+A falha de escoamento apareceu na VPS com tráfego sintético, sem depender das câmeras, do painel ou do SFU. A repetição do primeiro cenário com perdas de 21,29% e 2,89% indica que a capacidade de saída também variou durante a própria medição. A comparação TCP recebeu 320,30 Mb/s em loopback e 20,18 Mb/s no receptor externo. São amostras de carga curta, adequadas para localizar os descartes.
+
+O adaptador virtual `eth0` apresenta apenas uma fila combinada de transmissão e recepção. Para investigar por que a fila de software da VPS demora a esvaziar, é necessário correlacionar essas janelas com os contadores da interface virtual no host, incluindo limites de pacotes por segundo, congestionamento e disponibilidade de filas virtio. O acesso atual à VPS disponibiliza os contadores do sistema convidado.
+
+O teste manteve a API respondendo HTTP 200 nas amostras. Ao final, os serviços temporários, as permissões de firewall e a credencial do teste foram retirados. A configuração de mídia do piloto foi preservada.
+
+[Execução da comparação externa](https://github.com/LexxusApp/V2AxeCloud/actions/runs/52611993969)
+
 ## Correção na interface
 
 O cliente usava a assinatura automática do LiveKit ao entrar na chamada. A tela cancelava os vídeos fora da página depois que as publicações apareciam. Agora o cliente entra com assinatura explícita. Ele solicita os microfones, o áudio das apresentações e os vídeos visíveis. Na troca de página, encerra as assinaturas da página anterior antes de abrir as novas.
