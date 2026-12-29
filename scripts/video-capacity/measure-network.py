@@ -25,6 +25,15 @@ def now():
     return datetime.datetime.now(datetime.timezone.utc).isoformat()
 
 
+def udp_errors():
+    names, counter_values = [
+        line.split()[1:] for line in Path("/proc/net/snmp").read_text().splitlines()
+        if line.startswith("Udp:")
+    ]
+    keys = ("InErrors", "RcvbufErrors", "InCsumErrors")
+    return {name: int(value) for name, value in zip(names, counter_values) if name in keys}
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("output", type=Path)
@@ -52,14 +61,17 @@ def main():
             base.extend(["--username", config["user"], "--rsa-public-key-path", str(public_key)])
         for index, (name, flags) in enumerate(CASES):
             started = now()
+            before = udp_errors()
             run = subprocess.run(
                 [*base, *flags], capture_output=True, text=True, env=iperf_env, timeout=22
             )
+            after = udp_errors()
             finished = now()
             report = json.loads(run.stdout) if run.stdout else {}
             # Keep server and receiver statistics and wall clock times for joining to VPS counters.
             report["diagnostic"] = {
                 "case": name, "start": started, "end": finished, "exit": run.returncode,
+                "receiverUdpErrors": {key: after[key] - value for key, value in before.items()},
             }
             (args.output / f"{name}.json").write_text(json.dumps(report), encoding="utf-8")
             print(json.dumps(report["diagnostic"]), flush=True)
