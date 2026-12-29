@@ -49,6 +49,18 @@ O teste manteve a API respondendo HTTP 200 nas amostras. Ao final, os serviços 
 
 [Execução da comparação externa](https://github.com/LexxusApp/V2AxeCloud/actions/runs/52611993969)
 
+## Reteste de 50 participantes com ajustes de mídia
+
+Para o novo ensaio, o LiveKit foi ajustado temporariamente de 15 para 6 Mb/s de ritmo máximo de envio por participante, e o Opus passou a solicitar pacotes de 60 ms em vez de 40 ms. Os navegadores do teste publicaram voz a até 32 kb/s e câmera VP8 de 540p a até 500 kb/s, com simulcast. Em ambas as etapas, 50 navegadores publicaram câmera e microfone, com seis câmeras remotas visíveis por tela e assinatura do áudio dos demais participantes.
+
+No UDP direto, os 50 navegadores confirmaram Opus de 60 ms e o transporte direto por UDP. Por volta de 70 segundos, os 50 registraram perda de áudio. A etapa foi interrompida com aproximadamente 85 segundos de medição, 1.620.906 descartes na fila de saída, pico de 20 mil pacotes enfileirados e latência p95 de cerca de 190 ms na API. O teste de 50 publicações simultâneas reprovou o critério de perda zero na conexão direta. [Ensaio direto](https://github.com/LexxusApp/V2AxeCloud/actions/runs/52614123571)
+
+Depois, a etapa de TURN/TLS foi executada separadamente com a mesma configuração candidata. Os 50 navegadores concluíram dez minutos, mas apresentaram perda RTP observada de 74,10% de áudio e 55,46% de vídeo. A mediana de FPS recebido foi zero. Durante a janela, a fila da interface registrou zero descartes, enquanto os logs do pacer contabilizaram aproximadamente 5,26 milhões de descartes internos desde a entrada dos participantes, incluindo o aquecimento. A validação de transporte e de qualidade reprovou. Os ajustes de ritmo e duração de pacote Opus foram revertidos e a API foi verificada. [Ensaio TURN/TLS](https://github.com/LexxusApp/V2AxeCloud/actions/runs/52614846394)
+
+Um terceiro ensaio testou a distribuição de recepção por software (RPS) em seis dos oito núcleos, com `netdev_budget` de 300 para 600 e `netdev_budget_usecs` de 2.000 para 4.000. A configuração de mídia do servidor foi restaurada para 40 ms e 15 Mb/s. Apesar de atingir 50 participantes, 50 câmeras e 50 microfones ativos, o ensaio foi interrompido durante o aquecimento porque o limiar de descartes foi excedido. Foram medidos 1.149.054 descartes na fila da interface desde a preparação, com pico de 20.001 pacotes. O ajuste RPS e os dois valores de orçamento de rede foram revertidos. A API retornou HTTP 200 e as salas e credenciais técnicas foram removidas. [Ensaio RPS](https://github.com/LexxusApp/V2AxeCloud/actions/runs/52618893035)
+
+Os resultados mantêm a reprovação da sala de 50 pessoas na VPS. Eles dão evidência para solicitar diagnóstico da capacidade de saída e da interface virtual ao provedor, incluindo a hipótese de limite de pacotes por segundo e a disponibilidade de multiqueue virtio.
+
 ## Correção na interface
 
 O cliente usava a assinatura automática do LiveKit ao entrar na chamada. A tela cancelava os vídeos fora da página depois que as publicações apareciam. Agora o cliente entra com assinatura explícita. Ele solicita os microfones, o áudio das apresentações e os vídeos visíveis. Na troca de página, encerra as assinaturas da página anterior antes de abrir as novas.
